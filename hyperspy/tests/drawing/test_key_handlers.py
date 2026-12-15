@@ -18,6 +18,10 @@
 import types
 from unittest import mock
 
+import numpy as np
+from matplotlib.backend_bases import KeyEvent
+
+import hyperspy.api as hs
 from hyperspy.defaults_parser import preferences
 from hyperspy.drawing._widgets.rectangles import RectangleWidget, SquareWidget
 from hyperspy.drawing.image import ImagePlot
@@ -91,6 +95,23 @@ class TestKeyHandlerPreferences:
             plot.toggle_norm.assert_called_once()
         finally:
             preferences.Plot.key_toggle_log = original
+
+    def test_signal1d_log_toggle_reads_preference(self):
+        s = hs.signals.Signal1D(np.arange(1.0, 13.0))
+        s.plot(navigator=False)
+        canvas = s._plot.signal_plot.figure.canvas
+        ax = s._plot.signal_plot.ax
+
+        original = preferences.Plot.key_toggle_log
+        try:
+            preferences.Plot.key_toggle_log = "g"
+            for key, expected_scale in (("x", "linear"), ("g", "log")):
+                event = KeyEvent("key_press_event", canvas, key=key)
+                canvas.callbacks.process("key_press_event", event)
+                assert ax.get_yscale() == expected_scale
+        finally:
+            preferences.Plot.key_toggle_log = original
+            s._plot.close()
 
     def test_widget_on_key_press_increase_reads_preference(self):
         widget = mock.MagicMock()
@@ -172,7 +193,6 @@ class TestKeyHandlerPreferences:
             preferences.Plot.key_jump_to_click = "ctrl"
 
             # Wrong key → no jump
-            # Wrong key → no jump
             event_shift = mock.MagicMock(key="shift", inaxes=True)
             sq._onjumpclick(event_shift)
             assert sq.position == (5, 5), (
@@ -219,22 +239,49 @@ class TestKeyHandlerPreferences:
 
         from hyperspy.drawing._widgets.line2d import Line2DWidget
 
-        widget = mock.MagicMock()
-        _make_handler(Line2DWidget, "_onmousemove", widget)
+        s = hs.signals.Signal2D(np.arange(12 * 25).reshape(12, 25))
+        s.plot(navigator=False)
+        widget = Line2DWidget(s.axes_manager)
+        widget.set_mpl_ax(s._plot.signal_plot.ax)
+        initial = np.array([[2.0, 6.0], [8.0, 6.0]])
+        centre = initial.mean(axis=0)
+        start = np.array([10.0, 6.0])
+        theta = np.deg2rad(20)
+        rotation = np.array(
+            [[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]]
+        )
+        end = centre + rotation @ (start - centre)
+        end_pixels = widget.ax.transData.transform(end)
 
         original = preferences.Plot.key_rotation_snap
         try:
             preferences.Plot.key_rotation_snap = "alt"
-            event = mock.MagicMock(key="shift", xdata=0, ydata=0, inaxes=True)
+            angles = {}
+            for key in ("shift", "alt"):
+                widget.position = initial
+                widget.picked = True
+                widget.func = widget.FUNC_ROTATE
+                widget._drag_store = (widget.position, widget.size)
+                widget._drag_start = start
+                event = mock.MagicMock(
+                    key=key,
+                    xdata=end[0],
+                    ydata=end[1],
+                    x=end_pixels[0],
+                    y=end_pixels[1],
+                    inaxes=True,
+                )
 
-            # With snap key set to "alt", a "shift" event enters the
-            # method but must NOT trigger the 30-degree snap branch.
-            # The best assertion we can do is that it doesn't crash —
-            # the snap condition simply evaluates to False.
-            widget.picked = False  # short-circuit rotation via picked guard
-            widget._onmousemove(event)
+                widget._onmousemove(event)
+
+                positions = widget.ax.transData.transform(np.array(widget.position))
+                vector = positions[1] - positions[0]
+                angles[key] = abs(np.degrees(np.arctan2(vector[1], vector[0])))
+
+            np.testing.assert_allclose([angles["shift"], angles["alt"]], [20, 30])
         finally:
             preferences.Plot.key_rotation_snap = original
+            s._plot.close()
 
     # --- model plot key handler tests ---
 

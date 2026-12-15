@@ -123,6 +123,15 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
         self.signal_plot = sf
         sf.plot(**kwargs)
         if sf.figure is not None:
+            self._mpl_cids.append(
+                (
+                    self.signal_plot.figure.canvas,
+                    self.signal_plot.figure.canvas.mpl_connect(
+                        "key_press_event",
+                        self.key2toggle_log,
+                    ),
+                )
+            )
             if self.axes_manager.navigation_axes:
                 # Track canvas connection IDs so they can be explicitly
                 # disconnected in close(); matplotlib does not auto-clean
@@ -168,6 +177,12 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
     def key2switch_right_pointer(self, event):
         if event.key == preferences.Plot.key_toggle_pointer:
             self.right_pointer_on = not self.right_pointer_on
+
+    def key2toggle_log(self, event):
+        if event.key == preferences.Plot.key_toggle_log:
+            ax = self.signal_plot.ax
+            ax.set_yscale("log" if ax.get_yscale() == "linear" else "linear")
+            self.signal_plot.render_figure()
 
     def add_right_pointer(self, **kwargs):
         if self.signal_plot.right_axes_manager is None:
