@@ -38,6 +38,30 @@ def test_contains_navigation_keys(capsys):
     assert "Navigate dimension 2" in captured.out
 
 
+def test_navigation_uses_configured_direction_keys(capsys):
+    names = (
+        "dims_024_increase",
+        "dims_024_decrease",
+        "dims_135_increase",
+        "dims_135_decrease",
+    )
+    original = {name: getattr(preferences.Plot, name) for name in names}
+    try:
+        preferences.Plot.trait_set(
+            dims_024_increase="j",
+            dims_024_decrease="k",
+            dims_135_increase="u",
+            dims_135_decrease="i",
+        )
+        show_keybindings(platform="standard")
+        captured = capsys.readouterr()
+        modifier = preferences.Plot.modifier_dims_01
+        assert f"{modifier}+k/j" in captured.out
+        assert f"{modifier}+i/u" in captured.out
+    finally:
+        preferences.Plot.trait_set(**original)
+
+
 def test_contains_plot_keys(capsys):
     show_keybindings()
     captured = capsys.readouterr()

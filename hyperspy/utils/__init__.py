@@ -122,28 +122,33 @@ def show_keybindings(platform=None):
 
     Examples
     --------
-    >>> hs.show_keybindings() # doctest: +SKIP
-    +------------------+-----------------+---------------------------------------+
-    |    Category      |    Shortcut     |                Action                 |
-    +------------------+-----------------+---------------------------------------+
-    |   Navigation     |    Ctrl+←/→     |        Navigate dimension 0          |
-    |   Navigation     |    Ctrl+↑/↓     |        Navigate dimension 1          |
-    |   Navigation     |   Shift+←/→     |        Navigate dimension 2          |
-    |   Navigation     |   Shift+↑/↓     |        Navigate dimension 3          |
-    |   Navigation     |     pg up       |      Increase step multiplier        |
-    |   Navigation     |    pg down      |      Decrease step multiplier        |
-    | Plot Interaction |        e        |      Toggle second pointer           |
-    | Plot Interaction |        h        |  Launch contrast adjustment tool     |
-    | Plot Interaction |        l        |    Toggle log/linear scale           |
-    |  Widget Resize   |        +        |       Increase widget size           |
-    |  Widget Resize   |        -        |       Decrease widget size           |
-    |  Widget Resize   |        x        |  Increase rectangle width            |
-    |  Widget Resize   |        y        |  Decrease rectangle width            |
-    |  Widget Resize   |      shift      |  Jump-to-click on span/cursor        |
-    |    Model Plot    |        a        |  Toggle adjust-position lines        |
-    |    Model Plot    |        w        |  Toggle plot-components visibility   |
-    |    Model Plot    |        d        |    Toggle residual display           |
-    +------------------+-----------------+---------------------------------------+
+    >>> hs.show_keybindings(platform="standard") # doctest: +SKIP
+    +------------------+-----------+-----------------------------------+
+    | Category         |  Shortcut | Action                            |
+    +------------------+-----------+-----------------------------------+
+    | Navigation       |  ctrl+←/→ | Navigate dimension 0              |
+    | Navigation       |  ctrl+↑/↓ | Navigate dimension 1              |
+    | Navigation       | shift+←/→ | Navigate dimension 2              |
+    | Navigation       | shift+↑/↓ | Navigate dimension 3              |
+    | Navigation       |  alt+←/→  | Navigate dimension 4              |
+    | Navigation       |  alt+↑/↓  | Navigate dimension 5              |
+    | Navigation       |   pageup  | Increase step multiplier          |
+    | Navigation       |  pagedown | Decrease step multiplier          |
+    | Plot Interaction |     e     | Toggle second pointer             |
+    | Plot Interaction |     h     | Launch contrast adjustment tool   |
+    | Plot Interaction |     l     | Toggle log/linear scale           |
+    | Widget Resize    |     +     | Increase widget size              |
+    | Widget Resize    |     -     | Decrease widget size              |
+    | Widget Resize    |     x     | Increase rectangle width          |
+    | Widget Resize    |     c     | Decrease rectangle width          |
+    | Widget Resize    |     y     | Increase rectangle height         |
+    | Widget Resize    |     u     | Decrease rectangle height         |
+    | Widget Resize    |   shift   | Jump-to-click on span/cursor      |
+    | Widget Resize    |   shift   | Snap to 30° during line rotation  |
+    | Model Plot       |     a     | Toggle adjust-position lines      |
+    | Model Plot       |     w     | Toggle plot-components visibility |
+    | Model Plot       |     d     | Toggle residual display           |
+    +------------------+-----------+-----------------------------------+
 
     Notes
     -----
@@ -185,6 +190,12 @@ def show_keybindings(platform=None):
         "alt": "\u2325",  # ⌥
         "shift": "\u21e7",  # ⇧
     }
+    _ARROW_SYMBOLS = {
+        "left": "\u2190",
+        "right": "\u2192",
+        "up": "\u2191",
+        "down": "\u2193",
+    }
 
     # Keys that have no dedicated physical key on a MacBook.
     _MACBOOK_ALIASES = {
@@ -196,6 +207,7 @@ def show_keybindings(platform=None):
 
     def _display_key(raw):
         """Translate a raw config key into a platform-native display label."""
+        raw = _ARROW_SYMBOLS.get(raw.lower(), raw)
         if not is_macos:
             return raw
 
@@ -211,12 +223,6 @@ def show_keybindings(platform=None):
     def _mod(name):
         return getattr(preferences.Plot, name)
 
-    # →/←/↑/↓ are Unicode arrow characters (not ASCII)
-    ARROW_UP = "\u2191"
-    ARROW_DOWN = "\u2193"
-    ARROW_LEFT = "\u2190"
-    ARROW_RIGHT = "\u2192"
-
     table = PrettyTable()
     table.field_names = ["Category", "Shortcut", "Action"]
     table.align = "l"
@@ -230,15 +236,14 @@ def show_keybindings(platform=None):
     mod_names = ["modifier_dims_01", "modifier_dims_23", "modifier_dims_45"]
 
     for dim, mod_name in enumerate(mod_names):
-        for sub_dims, arrow_pair in [
-            ("024", (ARROW_LEFT, ARROW_RIGHT)),
-            ("135", (ARROW_UP, ARROW_DOWN)),
-        ]:
+        for sub_dims in ("024", "135"):
             dim_n = dim * 2 + (0 if sub_dims == "024" else 1)
             if dim_n > 5:
                 continue
-            modifier = _mod(mod_name)
-            combo = _display_key(f"{modifier}+{arrow_pair[0]}/{arrow_pair[1]}")
+            modifier = _display_key(_mod(mod_name))
+            decrease = _display_key(_mod(f"dims_{sub_dims}_decrease"))
+            increase = _display_key(_mod(f"dims_{sub_dims}_increase"))
+            combo = f"{modifier}+{decrease}/{increase}"
             table.add_row([category, combo, f"Navigate dimension {dim_n}"])
 
     # Step multiplier
