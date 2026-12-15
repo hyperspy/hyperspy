@@ -96,17 +96,38 @@ class TestKeyHandlerPreferences:
         finally:
             preferences.Plot.key_toggle_log = original
 
+    def test_signal1d_log_toggle_default_key(self):
+        s = hs.signals.Signal1D(np.arange(1.0, 13.0))
+        s.plot(navigator=False)
+        canvas = s._plot.signal_plot.figure.canvas
+        ax = s._plot.signal_plot.ax
+        x, y = ax.transAxes.transform((0.5, 0.5))
+
+        original = preferences.Plot.key_toggle_log
+        try:
+            preferences.Plot.key_toggle_log = "l"
+            for expected_scale in ("log", "linear"):
+                event = KeyEvent("key_press_event", canvas, key="l", x=x, y=y)
+                assert event.inaxes is ax
+                canvas.callbacks.process("key_press_event", event)
+                assert ax.get_yscale() == expected_scale
+        finally:
+            preferences.Plot.key_toggle_log = original
+            s._plot.close()
+
     def test_signal1d_log_toggle_reads_preference(self):
         s = hs.signals.Signal1D(np.arange(1.0, 13.0))
         s.plot(navigator=False)
         canvas = s._plot.signal_plot.figure.canvas
         ax = s._plot.signal_plot.ax
+        x, y = ax.transAxes.transform((0.5, 0.5))
 
         original = preferences.Plot.key_toggle_log
         try:
             preferences.Plot.key_toggle_log = "g"
-            for key, expected_scale in (("x", "linear"), ("g", "log")):
-                event = KeyEvent("key_press_event", canvas, key=key)
+            for key, expected_scale in (("l", "linear"), ("g", "log")):
+                event = KeyEvent("key_press_event", canvas, key=key, x=x, y=y)
+                assert event.inaxes is ax
                 canvas.callbacks.process("key_press_event", event)
                 assert ax.get_yscale() == expected_scale
         finally:
