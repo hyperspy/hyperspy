@@ -96,7 +96,7 @@ def print_known_signal_types(style=None):
 
 
 def show_keybindings(platform=None):
-    """Print all keyboard shortcuts with their current key bindings
+    """Print all keyboard shortcuts with their current key bindings.
 
     Displays a table grouped by category (Navigation, Plot Interaction,
     Widget Resize, Model Plot).  The shortcut column shows the actual
