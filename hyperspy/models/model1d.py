@@ -845,9 +845,6 @@ class Model1D(BaseModel):
         _plot.signal_plot.add_line(l2)
         l2.plot()
         _plot.signal_plot.events.closed.connect(self._close_plot, [])
-        # Disconnect previous key_press handler if plot() is called again
-        if self._key_press_cid is not None:
-            _plot.signal_plot.figure.canvas.mpl_disconnect(self._key_press_cid)
         self._key_press_cid = _plot.signal_plot.figure.canvas.mpl_connect(
             "key_press_event", self._on_key_press
         )
@@ -939,6 +936,7 @@ class Model1D(BaseModel):
     def _toggle_residual(self):
         """Toggle the residual (Signal - Model) line on the model plot."""
         if self._residual_line is not None:
+            self._disconnect_parameters2update_plot(self, lines=(self._residual_line,))
             self._residual_line.close()
             self._residual_line = None
         elif self._plot is not None and self._plot.is_active:
@@ -948,6 +946,7 @@ class Model1D(BaseModel):
             self._plot.signal_plot.add_line(l3)
             l3.plot()
             self._residual_line = l3
+            self._connect_parameters2update_plot(self, lines=(l3,))
 
     def enable_plot_components(self):
         if self._plot is None or self._plot_components:  # pragma: no cover

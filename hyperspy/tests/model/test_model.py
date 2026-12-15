@@ -110,6 +110,42 @@ class TestModelPlotCall:
         assert 2 == m.fetch_stored_values.call_count
 
 
+class TestResidualPlot:
+    def setup_method(self, method):
+        self.s = hs.signals.Signal1D(np.arange(1.0, 13.0))
+        self.m = self.s.create_model()
+        self.component = hs.model.components1D.Gaussian()
+        self.m.append(self.component)
+
+    def test_toggled_residual_updates_when_parameter_changes(self):
+        self.m.plot()
+        self.m._toggle_residual()
+
+        self.component.A.value = 2.0
+
+        np.testing.assert_allclose(
+            self.m._residual_line.line.get_ydata(), self.m._residual_for_plot()
+        )
+
+    def test_hiding_residual_disconnects_callbacks(self):
+        self.m.plot(plot_residual=True)
+        residual = self.m._residual_line
+        callback = residual._auto_update_line
+
+        self.m._toggle_residual()
+
+        assert callback not in self.component.events.active_changed.connected
+        assert callback not in self.component.A.events.value_changed.connected
+
+    def test_closing_plot_with_toggled_residual(self):
+        self.m.plot()
+        self.m._toggle_residual()
+
+        self.m._plot.signal_plot.close()
+
+        assert self.m._residual_line is None
+
+
 class TestModelSettingPZero:
     def setup_method(self, method):
         s = hs.signals.Signal1D(np.empty(1))
