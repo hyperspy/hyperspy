@@ -20,6 +20,7 @@
 import numbers
 from collections import defaultdict
 from collections.abc import Iterable
+from html import escape
 
 import numpy as np
 from prettytable import PrettyTable
@@ -170,10 +171,15 @@ class CurrentComponentValues:
 
     def _repr_html_(self):
         if self.only_active:
-            header = "<p><b>{0}: {1}</b></p>".format(self.component_type, self.name)
+            header = "<p><b>{0}: {1}</b></p>".format(
+                escape(str(self.component_type), quote=True),
+                escape(str(self.name), quote=True),
+            )
         else:
             header = "<p><b>{0}: {1}</b><br />Active: {2}</p>".format(
-                self.component_type, self.name, self.active
+                escape(str(self.component_type), quote=True),
+                escape(str(self.name), quote=True),
+                self.active,
             )
 
         table = self._build_table()
@@ -194,7 +200,7 @@ class CurrentModelValues:
 
     Parameters
     ----------
-    component : hyperspy component instance
+    model : hyperspy model instance
     only_free : bool, default False
         If True: Only include the free parameters in the view
     only_active : bool, default False
@@ -226,7 +232,8 @@ class CurrentModelValues:
 
     def _repr_html_(self):
         html = "<h4>{}: {}</h4>".format(
-            self.model.__class__.__name__, self.model.signal.metadata.General.title
+            escape(str(self.model.__class__.__name__), quote=True),
+            escape(str(self.model.signal.metadata.General.title), quote=True),
         )
         for comp in self.component_list:
             if not self.only_active or self.only_active and comp.active:
@@ -279,17 +286,41 @@ def _calculate_covariance(
 
     fit_dot = np.matmul(fit.swapaxes(-2, -1), fit)
 
-    # Prefer to find another way than matrix inverse
-    # if target_signal shape is 1D, then fit_dot is 2D and numpy going to dask.linalg.inv is fine.
-    # If target_signal shape is 2D, then dask.linalg.inv will fail because fit_dot is 3D.
-    if lazy and target_signal.ndim > 1:
+    # A coefficient that is (numerically) exactly zero -- e.g. a component
+    # that doesn't contribute for a given pixel -- makes the corresponding
+    # row/column of fit_dot structurally zero, i.e. genuinely singular
+    # rather than merely ill-conditioned. np.linalg.inv() cannot invert
+    # that, so fall back to the Moore-Penrose pseudo-inverse, which is
+    # well-defined for singular matrices.
+    #
+    # Try inv() first rather than always using pinv() because the two are
+    # not interchangeable: pinv() truncates singular values below its
+    # rcond threshold, so on a merely ill-conditioned (but invertible)
+    # fit_dot it silently returns a different, regularised answer instead
+    # of the exact one inv() gives -- and it does so ~6-12x slower (SVD
+    # vs. LU), which matters here since this runs per-pixel over a whole
+    # navigation map when lazy. Only fall back to pinv()'s approximation
+    # when the matrix is actually singular and inv() has no answer at all.
+    def _safe_inv(matrix):
+        try:
+            return np.linalg.inv(matrix)
+        except np.linalg.LinAlgError:
+            return np.linalg.pinv(matrix)
+
+    # Always go through map_blocks (rather than a direct dask.array.linalg.inv)
+    # when lazy: dask's own inv() uses a QR-based solve that is more prone to
+    # hitting exact singularities than numpy's LU-based inv()/pinv(), and
+    # map_blocks lets the LinAlgError fallback above run per-chunk on
+    # materialised numpy arrays. This also sidesteps dask.array.linalg.inv's
+    # lack of support for the batched (3-D) case.
+    if lazy:
         import dask.array as da
 
         inv_fit_dot = da.map_blocks(
-            np.linalg.inv, fit_dot, chunks=fit_dot.chunks, dtype=float, meta=fit_dot
+            _safe_inv, fit_dot, chunks=fit_dot.chunks, dtype=float, meta=fit_dot
         )
     else:
-        inv_fit_dot = np.linalg.inv(fit_dot)
+        inv_fit_dot = _safe_inv(fit_dot)
 
     n = fit.shape[-2]  # the signal axis length
     k = coefficients.shape[-1]  # the number of components
@@ -491,7 +522,7 @@ class ModelStatistics:
     def _repr_html_(self):
         html = ""
         for comp_type, params in self.stats.items():
-            html += f"<h4>{comp_type}</h4>"
+            html += f"<h4>{escape(str(comp_type), quote=True)}</h4>"
             table = self._build_table(params)
             html += table.get_html_string(
                 attributes={
@@ -501,6 +532,64 @@ class ModelStatistics:
             )
             html += "<br>"
         return html
+
+
+def _intervals_to_tuples(intervals):
+    """Normalize and validate the ``intervals`` parameter for
+    :meth:`~.api.model.components.Component.estimate_parameters`.
+
+    Parameters
+    ----------
+    intervals
+        One of:
+        - A bare ``(left, right)`` tuple (auto-wrapped to a single-interval
+          list).
+        - A tuple or list of ``(left, right)`` tuples.
+        - A tuple or list of :class:`~.api.roi.SpanROI` objects.
+
+    Returns
+    -------
+    list of tuple
+        ``[(left_0, right_0), (left_1, right_1), ...]``
+
+    Raises
+    ------
+    ValueError
+        If ``intervals`` is not a list or tuple, or if any element has an
+        invalid format.
+    """
+    if not isinstance(intervals, (list, tuple)):
+        raise ValueError("`intervals` must be a list of tuples or SpanROI objects.")
+    if isinstance(intervals, tuple):
+        if len(intervals) == 0:
+            intervals = []
+        else:
+            first = intervals[0]
+            if (
+                isinstance(first, (tuple, list))
+                and len(first) == 2
+                and not isinstance(first[0], (tuple, list))
+            ):
+                # tuple of intervals — use as-is
+                pass
+            elif hasattr(first, "left") and hasattr(first, "right"):
+                # tuple of SpanROIs — use as-is
+                pass
+            else:
+                # bare (left, right) pair — wrap in list
+                intervals = [intervals]
+    interval_tuples = []
+    for interval in intervals:
+        if hasattr(interval, "left") and hasattr(interval, "right"):
+            interval_tuples.append((interval.left, interval.right))
+        elif isinstance(interval, (tuple, list)) and len(interval) == 2:
+            interval_tuples.append(tuple(interval))
+        else:
+            raise ValueError(
+                f"Invalid interval format: {interval}. "
+                "Expected tuple (left, right) or SpanROI object."
+            )
+    return interval_tuples
 
 
 class SummaryStatistics:

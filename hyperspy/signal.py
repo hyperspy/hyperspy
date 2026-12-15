@@ -81,6 +81,7 @@ from hyperspy.io import save as io_save
 from hyperspy.learn._mva import MVA
 from hyperspy.misc import array_tools, dask_utils, signal_tools, utils
 from hyperspy.misc._markers import markers_dict_to_markers
+from hyperspy.misc.export_dictionary import _trust_scope
 from hyperspy.misc.hist_tools import _set_histogram_metadata, histogram
 from hyperspy.misc.math_tools import check_random_state, hann_window_nth_order, outer_nd
 from hyperspy.misc.slicing import FancySlicing, SpecialSlicers
@@ -160,18 +161,32 @@ def _obj_in_dict2hspy(dic, lazy):
 
 
 class ModelManager(object):
-    """Container for models"""
+    """Container for models."""
 
     class ModelStub(object):
         def __init__(self, mm, name):
             self._name = name
             self._mm = mm
-            self.restore = lambda: mm.restore(self._name)
+            self.restore = lambda *, trusted=False: mm.restore(
+                self._name, trusted=trusted
+            )
             self.remove = lambda: mm.remove(self._name)
-            self.pop = lambda: mm.pop(self._name)
-            self.restore.__doc__ = "Returns the stored model"
+            self.pop = lambda *, trusted=False: mm.pop(self._name, trusted=trusted)
+            self.restore.__doc__ = (
+                "Returns the stored model. Pickled legacy content is denied "
+                "by default with UnsafeLegacyContent, a ValueError. The "
+                "keyword-only trusted=True option executes Python code stored "
+                "in the file and is not a sandbox. HyperSpy gives no safety "
+                "assurance about content loaded with trusted=True."
+            )
             self.remove.__doc__ = "Removes the stored model"
-            self.pop.__doc__ = "Returns the stored model and removes it from storage"
+            self.pop.__doc__ = (
+                "Returns the stored model and removes it from storage. Pickled "
+                "legacy content is denied by default with UnsafeLegacyContent, "
+                "a ValueError. The keyword-only trusted=True option executes "
+                "Python code stored in the file and is not a sandbox. HyperSpy "
+                "gives no safety assurance about content loaded with trusted=True."
+            )
 
         def __repr__(self):
             return repr(self._mm._models[self._name])
@@ -232,21 +247,20 @@ class ModelManager(object):
         setattr(self, name, self.ModelStub(self, name))
 
     def store(self, model, name=None):
-        """If the given model was created from this signal, stores it
+        """If the given model was created from this signal, stores it.
 
         Parameters
         ----------
         model : :class:`~hyperspy.model.BaseModel` (or subclass)
-            The model to store in the signal
+            The model to store in the signal.
         name : str or None
-            The name for the model to be stored with
+            The name for the model to be stored with.
 
         See Also
         --------
         remove
         restore
         pop
-
         """
         if model.signal is self._signal:
             self._save(name, model.as_dictionary())
@@ -270,58 +284,74 @@ class ModelManager(object):
         return name
 
     def remove(self, name):
-        """Removes the given model
+        """Remove the given model.
 
         Parameters
         ----------
         name : str
-            The name of the model to remove
+            The name of the model to remove.
 
         See Also
         --------
         restore
         store
         pop
-
         """
         name = self._check_name(name, True)
         delattr(self, name)
         self._models.__delattr__(name)
 
-    def pop(self, name):
-        """Returns the restored model and removes it from storage
+    def pop(self, name, *, trusted=False):
+        """Return the restored model and remove it from storage.
+
+        Pickled legacy content is denied by default. If restoration requires
+        this content, ``UnsafeLegacyContent``, a subclass of ``ValueError``, is
+        raised and the model remains stored.
 
         Parameters
         ----------
         name : str
-            The name of the model to restore and remove
+            The name of the model to restore and remove.
+        trusted : bool, default False
+            Allow restoring pickled legacy content only when the source is
+            trusted. This keyword-only option executes Python code stored in
+            the file and isn't a sandbox. HyperSpy gives no safety assurance
+            about content loaded with ``trusted=True``.
 
         See Also
         --------
         restore
         store
         remove
-
         """
         name = self._check_name(name, True)
-        model = self.restore(name)
+        model = self.restore(name, trusted=trusted)
         self.remove(name)
         return model
 
-    def restore(self, name):
-        """Returns the restored model
+    def restore(self, name, *, trusted=False):
+        """Return the restored model.
+
+        Pickled legacy content is denied by default. If restoration requires
+        this content, ``UnsafeLegacyContent``, a subclass of ``ValueError``, is
+        raised. Models using registered components
+        restore without this option.
 
         Parameters
         ----------
         name : str
-            The name of the model to restore
+            The name of the model to restore.
+        trusted : bool, default False
+            Allow restoring pickled legacy content only when the source is
+            trusted. This keyword-only option executes Python code stored in
+            the file and isn't a sandbox. HyperSpy gives no safety assurance
+            about content loaded with ``trusted=True``.
 
         See Also
         --------
         remove
         store
         pop
-
         """
         name = self._check_name(name, True)
         d = self._models.get_item(name + "._dict").as_dictionary()
@@ -337,7 +367,8 @@ class ModelManager(object):
             ):
                 c["_whitelist"]["order"] = "init"
                 c["order"] = len(c["parameters"]) - 1
-        return self._signal.create_model(dictionary=copy.deepcopy(d))
+        with _trust_scope(trusted):
+            return self._signal.create_model(dictionary=copy.deepcopy(d))
 
     def __repr__(self):
         return repr(self._models)
@@ -989,7 +1020,6 @@ class MVATools(object):
         See Also
         --------
         plot_decomposition_loadings, plot_decomposition_results
-
         """
         if self.axes_manager.signal_dimension > 2:
             raise NotImplementedError(
@@ -1058,7 +1088,7 @@ class MVATools(object):
             If ``True``, calibrates plots where calibration is available
             from the axes_manager.  If ``False``, plots are in pixels/channels.
         same_window : bool
-            if ``True``, plots each factor to the same window.  They are
+            If ``True``, plots each factor to the same window.  They are
             not scaled. Default is ``True``.
         title : str
             Title of the matplotlib plot or label of the line in the legend
@@ -1074,7 +1104,6 @@ class MVATools(object):
         See Also
         --------
         plot_bss_loadings, plot_bss_results
-
         """
         if self.axes_manager.signal_dimension > 2:
             raise NotImplementedError(
@@ -1134,10 +1163,10 @@ class MVATools(object):
             ints, maps of components with ids contained in the list will be
             returned.
         calibrate : bool
-            if ``True``, calibrates plots where calibration is available
+            If ``True``, calibrates plots where calibration is available
             from the axes_manager. If ``False``, plots are in pixels/channels.
         same_window : bool
-            if ``True``, plots each factor to the same window. They are
+            If ``True``, plots each factor to the same window. They are
             not scaled. Default is ``True``.
         title : str
             Title of the matplotlib plot or label of the line in the legend
@@ -1167,7 +1196,6 @@ class MVATools(object):
         See Also
         --------
         plot_decomposition_factors, plot_decomposition_results
-
         """
         if self.axes_manager.navigation_dimension > 2:
             raise NotImplementedError(
@@ -1244,7 +1272,7 @@ class MVATools(object):
             ints, maps of components with ids contained in the list will be
             returned.
         calibrate : bool
-            if ``True``, calibrates plots where calibration is available
+            If ``True``, calibrates plots where calibration is available
             from the axes_manager.  If ``False``, plots are in pixels/channels.
         same_window : bool
             If ``True``, plots each factor to the same window. They are
@@ -1271,12 +1299,11 @@ class MVATools(object):
             If ``'all'``, both ticks and axis labels will be shown
             If ``'ticks'``, no axis labels will be shown, but ticks/labels will
             If ``'off'``, all decorations and frame will be disabled
-            If ``None``, no axis decorations will be shown, but ticks/frame will
+            If ``None``, no axis decorations will be shown, but ticks/frame will.
 
         See Also
         --------
         plot_bss_factors, plot_bss_results
-
         """
         if self.axes_manager.navigation_dimension > 2:
             raise NotImplementedError(
@@ -1355,13 +1382,13 @@ class MVATools(object):
             If ``None``, the current folder is used by default.
         factor_prefix : str
             The prefix that any exported filenames for factors/components
-            begin with
+            begin with.
         factor_format : str
             The extension of the format that you wish to save the factors to.
             Default is ``'hspy'``. See `loading_format` for more details.
         loading_prefix : str
             The prefix that any exported filenames for factors/components
-            begin with
+            begin with.
         loading_format : str
             The extension of the format that you wish to save to. default
             is ``'hspy'``. The format determines the kind of output:
@@ -1382,7 +1409,7 @@ class MVATools(object):
             be chosen in the preferences.
         save_figures : bool
             If ``True`` the same figures that are obtained when using the plot
-            methods will be saved with 600 dpi resolution
+            methods will be saved with 600 dpi resolution.
 
         Notes
         -----
@@ -1396,8 +1423,8 @@ class MVATools(object):
         same_window : :class:`bool`
             If ``True``, plots each factor to the same window.
         comp_label : :class:`str`
-            the label that is either the plot title (if plotting in separate
-            windows) or the label in the legend (if plotting in the same window)
+            The label that is either the plot title (if plotting in separate
+            windows) or the label in the legend (if plotting in the same window).
         cmap : :class:`~matplotlib.colors.Colormap`
             The colormap used for images, such as factors, loadings, or for peak
             characteristics. Default is the matplotlib gray colormap
@@ -1471,7 +1498,7 @@ class MVATools(object):
         Parameters
         ----------
         cluster_ids : None, int or list of int
-            if None, returns all clusters/centers.
+            If None, returns all clusters/centers.
             if int, returns clusters/centers with ids from 0 to
             given int.
             if list of ints, returnsclusters/centers with ids in
@@ -1483,15 +1510,15 @@ class MVATools(object):
         center_prefix : str
             The prefix that any exported filenames for
             cluster centers
-            begin with
+            begin with.
         center_format : str
             The extension of the format that you wish to save to. Default is
             "hspy". See `loading format` for more details.
-        label_prefix : str
+        membership_prefix : str
             The prefix that any exported filenames for
             cluster labels
-            begin with
-        label_format : str
+            begin with.
+        membership_format : str
             The extension of the format that you wish to save to. default
             is "hspy". The format determines the kind of output.
 
@@ -1511,29 +1538,28 @@ class MVATools(object):
             be chosen in the preferences.
         save_figures : bool, default False
             If True the same figures that are obtained when using the plot
-            methods will be saved with 600 dpi resolution
+            methods will be saved with 600 dpi resolution. The parameters
+            listed under "Other Parameters" are plotting options and only
+            used when ``save_figures=True``.
 
         Other Parameters
         ----------------
-        These parameters are plotting options and only used when
-        ``save_figures=True``.
-
         calibrate : bool
-            if True, calibrates plots where calibration is available
+            If True, calibrates plots where calibration is available
             from
             the axes_manager.  If False, plots are in pixels/channels.
         same_window : bool
-            if True, plots each factor to the same window.
+            If True, plots each factor to the same window.
         comp_label : str
             The label that is either the plot title
             (if plotting in separate windows) or the label in the legend
-            (if plotting in the same window)
+            (if plotting in the same window).
         cmap : matplotlib.colors.Colormap
             The colormap used for the factor image, or for peak
             characteristics, the colormap used for the scatter plot of
             some peak characteristic.
         per_row : int
-            the number of plots in each row, when the ``same_window=True``.
+            The number of plots in each row, when the ``same_window=True``.
         save_figures_format : str
             The image format extension.
 
@@ -1541,7 +1567,6 @@ class MVATools(object):
         --------
         get_cluster_signals,
         get_cluster_labels
-
         """
 
         factors = self.learning_results.cluster_centers.T
@@ -1611,13 +1636,13 @@ class MVATools(object):
             If ``None`` the current folder is used by default.
         factor_prefix : str
             The prefix that any exported filenames for factors/components
-            begin with
+            begin with.
         factor_format : str
             The extension of the format that you wish to save the factors to.
             Default is ``'hspy'``. See `loading_format` for more details.
         loading_prefix : str
             The prefix that any exported filenames for factors/components
-            begin with
+            begin with.
         loading_format : str
             The extension of the format that you wish to save to. default
             is ``'hspy'``. The format determines the kind of output:
@@ -1638,7 +1663,7 @@ class MVATools(object):
             be chosen in the preferences.
         save_figures : bool
             If ``True``, the same figures that are obtained when using the plot
-            methods will be saved with 600 dpi resolution
+            methods will be saved with 600 dpi resolution.
 
         Notes
         -----
@@ -1652,8 +1677,8 @@ class MVATools(object):
         same_window : :class:`bool`
             If ``True``, plots each factor to the same window.
         comp_label : :class:`str`
-            the label that is either the plot title (if plotting in separate
-            windows) or the label in the legend (if plotting in the same window)
+            The label that is either the plot title (if plotting in separate
+            windows) or the label in the legend (if plotting in the same window).
         cmap : :class:`~matplotlib.colors.Colormap`
             The colormap used for images, such as factors, loadings, or
             for peak characteristics. Default is the matplotlib gray colormap
@@ -1743,12 +1768,12 @@ class MVATools(object):
 
         Returns
         -------
-        signal : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
+            The decomposition loadings.
 
         See Also
         --------
         get_decomposition_factors, export_decomposition_results
-
         """
         if self.learning_results.loadings is None:
             raise RuntimeError("Run a decomposition first.")
@@ -1764,12 +1789,12 @@ class MVATools(object):
 
         Returns
         -------
-        signal : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
+            The decomposition factors.
 
         See Also
         --------
         get_decomposition_loadings, export_decomposition_results
-
         """
         if self.learning_results.factors is None:
             raise RuntimeError("Run a decomposition first.")
@@ -1786,11 +1811,11 @@ class MVATools(object):
         Returns
         -------
         :class:`~hyperspy.signal.BaseSignal` (or subclass)
+            The blind source separation loadings.
 
         See Also
         --------
         get_bss_factors, export_bss_results
-
         """
         signal = self._get_loadings(self.learning_results.bss_loadings)
         signal.axes_manager[0].name = "BSS component index"
@@ -1803,11 +1828,11 @@ class MVATools(object):
         Returns
         -------
         :class:`~hyperspy.signal.BaseSignal` (or subclass)
+            The blind source separation factors.
 
         See Also
         --------
         get_bss_loadings, export_bss_results
-
         """
         signal = self._get_factors(self.learning_results.bss_factors)
         signal.axes_manager[0].name = "BSS component index"
@@ -1842,20 +1867,19 @@ class MVATools(object):
             see the :meth:`~hyperspy.api.signals.BaseSignal.plot` documentation
             for details.
         loadings_navigator : str, None, or :class:`~hyperspy.api.signals.BaseSignal` (or subclass)
-            See the `factors_navigator` parameter
+            See the `factors_navigator` parameter.
         factors_dim : int
             Currently HyperSpy cannot plot a signal when the signal dimension is
             higher than two. Therefore, to visualize the BSS results when the
             factors or the loadings have signal dimension greater than 2,
             the data can be viewed as spectra (or images) by setting this
-            parameter to 1 (or 2). (The default is 2)
+            parameter to 1 (or 2). (The default is 2).
         loadings_dim : int
-            See the ``factors_dim`` parameter
+            See the ``factors_dim`` parameter.
 
         See Also
         --------
         plot_bss_factors, plot_bss_loadings, plot_decomposition_results
-
         """
         factors = self.get_bss_factors()
         loadings = self.get_bss_loadings()
@@ -1895,18 +1919,17 @@ class MVATools(object):
             see the :meth:`~hyperspy.api.signals.BaseSignal.plot` documentation
             for details.
         loadings_navigator : str, None, or :class:`~hyperspy.api.signals.BaseSignal` (or subclass)
-            See the `factors_navigator` parameter
+            See the `factors_navigator` parameter.
         factors_dim, loadings_dim : int
             Currently HyperSpy cannot plot a signal when the signal dimension is
             higher than two. Therefore, to visualize the BSS results when the
             factors or the loadings have signal dimension greater than 2,
             the data can be viewed as spectra (or images) by setting this
-            parameter to 1 (or 2). (The default is 2)
+            parameter to 1 (or 2). (The default is 2).
 
         See Also
         --------
         plot_decomposition_factors, plot_decomposition_loadings, plot_bss_results
-
         """
 
         factors = self.get_decomposition_factors()
@@ -1941,7 +1964,7 @@ class MVATools(object):
         Returns
         -------
         :class:`~hyperspy.api.signals.BaseSignal`
-            The cluster labels
+            The cluster labels.
         """
         if self.learning_results.cluster_labels is None:
             raise RuntimeError("Cluster analysis needs to be performed first.")
@@ -1983,7 +2006,6 @@ class MVATools(object):
         See Also
         --------
         get_cluster_labels
-
         """
         cs = self._get_cluster_signals_factors(signal=signal)
         signal = self._get_factors(cs.T)
@@ -1996,7 +2018,7 @@ class MVATools(object):
     get_cluster_signals.__doc__ %= CLUSTER_SIGNALS_ARG
 
     def get_cluster_distances(self):
-        """Euclidian distances to the centroid of each cluster
+        """Euclidian distances to the centroid of each cluster.
 
         See Also
         --------
@@ -2005,8 +2027,7 @@ class MVATools(object):
         Returns
         -------
         signal
-            Hyperspy signal of cluster distances
-
+            Hyperspy signal of cluster distances.
         """
         if self.learning_results.cluster_distances is None:
             raise RuntimeError("Cluster analysis needs to be performed first.")
@@ -2053,7 +2074,6 @@ class MVATools(object):
         See Also
         --------
         plot_cluster_labels
-
         """
         if self.axes_manager.signal_dimension > 2:
             raise NotImplementedError(
@@ -2102,7 +2122,7 @@ class MVATools(object):
         ----------
 
         cluster_ids : None, int, or list of int
-            if None (default), returns maps of all components using the
+            If None (default), returns maps of all components using the
             number_of_cluster was defined when
             executing ``cluster``. Otherwise it raises a ValueError.
             if int, returns maps of cluster labels with ids from 0 to
@@ -2110,10 +2130,10 @@ class MVATools(object):
             if list of ints, returns maps of cluster labels with ids in
             given list.
         calibrate : bool
-            if True, calibrates plots where calibration is available
+            If True, calibrates plots where calibration is available
             from the axes_manager. If False, plots are in pixels/channels.
         same_window : bool
-            if True, plots each factor to the same window.  They are
+            If True, plots each factor to the same window.  They are
             not scaled. Default is True.
         title : str
             Title of the matplotlib plot or label of the line in the legend
@@ -2128,7 +2148,7 @@ class MVATools(object):
         no_nans : bool
             If True, removes NaN's from the loading plots.
         per_row : int
-            the number of plots in each row, when the same_window
+            The number of plots in each row, when the same_window
             parameter is True.
         axes_decor : None or str {``'all'``, ``'ticks'``, ``'off'``}, default ``'all'``
             Controls how the axes are displayed on each image; default is 'all'
@@ -2140,7 +2160,6 @@ class MVATools(object):
         See Also
         --------
         plot_cluster_signals, plot_cluster_results
-
         """
         if self.axes_manager.navigation_dimension > 2:
             raise NotImplementedError(
@@ -2197,7 +2216,7 @@ class MVATools(object):
         Parameters
         ----------
         cluster_ids : None, int, or list of int
-            if None (default), returns maps of all components using the
+            If None (default), returns maps of all components using the
             number_of_cluster was defined when
             executing ``cluster``. Otherwise it raises a ValueError.
             if int, returns maps of cluster labels with ids from 0 to
@@ -2205,10 +2224,10 @@ class MVATools(object):
             if list of ints, returns maps of cluster labels with ids in
             given list.
         calibrate : bool
-            if True, calibrates plots where calibration is available
+            If True, calibrates plots where calibration is available
             from the axes_manager. If False, plots are in pixels/channels.
         same_window : bool
-            if True, plots each factor to the same window.  They are
+            If True, plots each factor to the same window.  They are
             not scaled. Default is True.
         title : str
             Title of the matplotlib plot or label of the line in the legend
@@ -2223,7 +2242,7 @@ class MVATools(object):
         no_nans : bool
             If True, removes NaN's from the loading plots.
         per_row : int
-            the number of plots in each row, when the same_window
+            The number of plots in each row, when the same_window
             parameter is True.
         axes_decor : None or str {'all', 'ticks', 'off'}, optional
             Controls how the axes are displayed on each image; default is 'all'
@@ -2235,7 +2254,6 @@ class MVATools(object):
         See Also
         --------
         plot_cluster_signals, plot_cluster_results, plot_cluster_labels
-
         """
         if self.axes_manager.navigation_dimension > 2:
             raise NotImplementedError(
@@ -2299,17 +2317,16 @@ class MVATools(object):
             ``"smart_auto"`` displays sliders if the navigation
             dimension is less than 3. For a description of the other options
             see ``plot`` documentation for details.
-        labels_dim, centers_dims : int, default 2
+        centers_dim, labels_dim : int, default 2
             Currently HyperSpy cannot plot signals of dimension higher than
             two. Therefore, to visualize the clustering results when the
             centers or the labels have signal dimension greater than 2
             we can view the data as spectra(images) by setting this parameter
-            to 1(2)
+            to 1(2).
 
         See Also
         --------
         plot_cluster_signals, plot_cluster_labels
-
         """
         centers = self.get_cluster_signals()
         distances = self.get_cluster_distances()
@@ -2375,7 +2392,7 @@ class BaseSetMetadataItems(t.HasTraits):
 
 
 class BaseSignal(FancySlicing, MVA, MVATools):
-    """
+    """The base class for all HyperSpy signals.
 
     Attributes
     ----------
@@ -2391,14 +2408,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     original_metadata : hyperspy.misc.utils.DictionaryTreeBrowser
         All metadata read when loading the data.
 
-
     Examples
     --------
     General signal created from a numpy or cupy array.
 
     >>> data = np.ones((10, 10))
     >>> s = hs.signals.BaseSignal(data)
-
     """
 
     _dtype = "real"
@@ -2426,7 +2441,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             the documentation of the :class:`~hyperspy.axes.AxesManager`
             class for more details).
         attributes : dict, optional
-            A dictionary whose items are stored as attributes.
+            A dictionary whose items are stored as attributes. Only the
+            ``_lazy``, ``ragged`` and learning-results keys are restored;
+            other keys are ignored.
         metadata : dict, optional
             A dictionary containing a set of parameters
             that will to stores in the ``metadata`` attribute.
@@ -2665,8 +2682,8 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        res : :class:`~hyperspy.api.signals.LazySignal`
-            The same signal, converted to be lazy
+        hyperspy.api.signals.LazySignal
+            The same signal, converted to be lazy.
         """
 
         res = self._deepcopy_with_new_data(
@@ -2787,6 +2804,15 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         self.axes_manager._ragged = value
 
+    # Attribute names that files legitimately carry in the "attributes"
+    # mapping: written by ``_to_dictionary`` ("_lazy" and "ragged") and
+    # added by the HDF5 readers when learning results are stored alongside
+    # the signal ("learning_results" and the legacy "peak_learning_results").
+    # Any other file-controlled name is ignored instead of being set.
+    _FILE_ATTRIBUTE_KEYS = frozenset(
+        {"_lazy", "ragged", "learning_results", "peak_learning_results"}
+    )
+
     def _load_dictionary(self, file_data_dict):
         """Load data from dictionary.
 
@@ -2801,7 +2827,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
             * axes: a dictionary to define the axes (see the documentation of
               the :class:`~hyperspy.axes.AxesManager` class for more details).
-            * attributes: a dictionary whose items are stored as attributes.
+            * attributes: a dictionary whose items are stored as
+              attributes. Only the ``_lazy``, ``ragged`` and
+              learning-results keys are restored; other keys are ignored.
 
             * metadata: a dictionary containing a set of parameters that will
               to stores in the `metadata` attribute. Some parameters might be
@@ -2825,14 +2853,70 @@ class BaseSignal(FancySlicing, MVA, MVATools):
                 attributes.get("ragged", False)
             )
         self.axes_manager = AxesManager(file_data_dict["axes"])
-        # Setting `ragged` attributes requires the `axes_manager`
+        # Setting `ragged` attributes requires the `axes_manager`.
+        # Attribute names are file-controlled: reject non-string and dunder
+        # names before any mutation to prevent class/instance corruption.
+        for key in attributes:
+            if not isinstance(key, str):
+                raise ValueError(
+                    f"Refusing to set the non-string attribute key {key!r} "
+                    "from the loaded dictionary"
+                )
+            if key.startswith("__"):
+                raise ValueError(
+                    f"Refusing to set the dunder attribute {key!r} from the "
+                    "loaded dictionary"
+                )
+        # Validate both learning-results mappings before either restoration
+        # route mutates the existing results. Each snapshot is applied only at
+        # its original restoration point: the nested attributes route first and
+        # the top-level route later, so precedence and timing are unchanged.
+        nested_learning_results = (
+            self.learning_results._validated_dictionary(attributes["learning_results"])
+            if "learning_results" in attributes
+            else None
+        )
+        top_level_learning_results = (
+            self.learning_results._validated_dictionary(
+                file_data_dict["learning_results"]
+            )
+            if "learning_results" in file_data_dict
+            else None
+        )
+        # Validate every restorable entry before applying any of them so
+        # that a partly-invalid attributes mapping cannot leave the signal
+        # half-updated.
+        pending_attributes = []
         for key, value in attributes.items():
-            if hasattr(self, key):
-                if isinstance(value, dict):
-                    for k, v in value.items():
-                        setattr(getattr(self, key), k, v)
-                else:
-                    setattr(self, key, value)
+            if key not in self._FILE_ATTRIBUTE_KEYS:
+                # File-controlled name that no written format restores:
+                # ignore it instead of writing it onto the signal.
+                continue
+            if not hasattr(self, key):
+                continue
+            if isinstance(value, dict):
+                for k in value:
+                    if not isinstance(k, str):
+                        raise ValueError(
+                            f"Refusing to set the non-string attribute "
+                            f"key {k!r} on {key} from the loaded dictionary"
+                        )
+                    if k.startswith("__"):
+                        raise ValueError(
+                            f"Refusing to set the dunder attribute {k!r} "
+                            f"on {key} from the loaded dictionary"
+                        )
+            pending_attributes.append((key, value))
+        # Apply the validated attributes in their original order.
+        for key, value in pending_attributes:
+            if key == "learning_results":
+                self.learning_results.__dict__.update(nested_learning_results)
+            elif isinstance(value, dict):
+                target = getattr(self, key)
+                for k, v in value.items():
+                    setattr(target, k, v)
+            else:
+                setattr(self, key, value)
         if "models" in file_data_dict:
             self.models._add_dictionary(file_data_dict["models"])
         if "metadata" not in file_data_dict:
@@ -2850,7 +2934,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         if self._signal_type or not self.metadata.has_item("Signal.signal_type"):
             self.metadata.Signal.signal_type = self._signal_type
         if "learning_results" in file_data_dict:
-            self.learning_results.__dict__.update(file_data_dict["learning_results"])
+            self.learning_results.__dict__.update(top_level_learning_results)
         if self._lazy is not oldlazy:
             self._assign_subclass()
 
@@ -2911,8 +2995,8 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : signal
-            A new signal object with single-entry dimensions removed
+        signal
+            A new signal object with single-entry dimensions removed.
 
         Examples
         --------
@@ -3268,7 +3352,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         The function gets the format from the specified extension
         (:ref:`supported-formats`):
         %s
-
         File format support is provided by RosettaSciIO. For detailed information
         about supported formats, format-specific parameters, and examples, see the
         `RosettaSciIO documentation <https://hyperspy.org/rosettasciio/>`_.
@@ -3304,11 +3387,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             If None, if the file exists it will query the user. If
             True(False) it does(not) overwrite the file if it exists.
         extension : None or str
+            The extension of the file that defines the file format.
+
             .. deprecated:: 2.4
                 The `extension` parameter is deprecated in version 2.4 and will
                 be removed in version 3.0. Use ``file_format`` instead.
 
-            The extension of the file that defines the file format.
             Allowable string values are: %s
             ``'hspy'`` and ``'hdf5'`` are equivalent. Use ``'hdf5'`` if
             compatibility with HyperSpy versions older than 1.2 is required.
@@ -3331,7 +3415,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         save_original_metadata : bool , default : False
             Nexus file only. Option to save hyperspy.original_metadata with
             the signal. A loaded Nexus file may have a large amount of data
-            when loaded which you may wish to omit on saving
+            when loaded which you may wish to omit on saving.
         use_default : bool , default : False
             Nexus file only. Define the default dataset in the file.
             If set to True the signal or first signal in the list of signals
@@ -3348,7 +3432,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             If not given, it is inferred from the file extension.
             Supported formats:
         %s
-
         Examples
         --------
         Save with a complete filename:
@@ -3381,7 +3464,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         ...     s = s.remove_background()
         ...     # Save in new location with different format
         ...     s.save(output_folder, file_format="msa")
-
         """
         # Check for conflicting parameters
         if extension is not None and file_format is not None:
@@ -3517,15 +3599,16 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
     def get_dimensions_from_data(self):
         """Get the dimension parameters from the Signal's underlying data.
+
         Useful when the data structure was externally modified, or when the
-        spectrum image was not loaded from a file
+        spectrum image was not loaded from a file.
         """
         dc = self.data
         for axis in self.axes_manager._axes:
             axis.size = int(dc.shape[axis.index_in_array])
 
     def crop(self, axis, start=None, end=None, convert_units=False):
-        """Crops the data in a given axis. The range is given in pixels.
+        """Crop the data in a given axis. The range is given in pixels.
 
         Parameters
         ----------
@@ -3569,15 +3652,13 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
     def interpolate_on_axis(self, new_axis, axis=0, inplace=False, degree=1):
         """
-        Replaces the given ``axis`` with the provided ``new_axis``
+        Replace the given ``axis`` with the provided ``new_axis``
         and interpolates data accordingly using
         :func:`scipy.interpolate.make_interp_spline`.
 
         Parameters
         ----------
-        new_axis : :class:`hyperspy.axes.UniformDataAxis`,
-        :class:`hyperspy.axes.DataAxis`, :class:`hyperspy.axes.FunctionalDataAxis`
-        or str
+        new_axis : :class:`hyperspy.axes.UniformDataAxis`, :class:`hyperspy.axes.DataAxis`, :class:`hyperspy.axes.FunctionalDataAxis` or str
             Axis which replaces the one specified by the ``axis`` argument.
             If this new axis exceeds the range of the old axis,
             a warning is raised that the data will be extrapolated.
@@ -3591,7 +3672,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             If ``True`` the data of `self` is replaced by the result and
             the axis is changed inplace. Otherwise `self` is not changed
             and a new signal with the changes incorporated is returned.
-        degree: int, default 1
+        degree : int, default 1
             Specifies the B-Spline degree of the used interpolator.
 
         Returns
@@ -3676,13 +3757,13 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Parameters
         ----------
-        axis1%s
-        axis2%s
+        axis1 %s
+        axis2 %s
         %s
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A copy of the object with the axes swapped.
 
         See Also
@@ -3715,14 +3796,16 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         Parameters
         ----------
         axis %s The axis to roll backwards.
+
             The positions of the other axes do not change relative to one
             another.
+
         to_axis %s The axis is rolled until it lies before this other axis.
         %s
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             Output signal.
 
         See Also
@@ -3738,7 +3821,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <Signal1D, title: , dimensions: (3, 4, 5|6)>
         >>> s.rollaxis(2, 0)
         <Signal1D, title: , dimensions: (5, 3, 4|6)>
-
         """
         axis = self.axes_manager[axis].index_in_array
         to_index = self.axes_manager[to_axis].index_in_array
@@ -3876,7 +3958,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> s4 = s.rebin(scale=(5, 2, 1))
         >>> print(s4.data.dtype) # doctest: +SKIP
         uint32
-
         """
         # TODO: Adapt so that it works if a non_uniform_axis exists, but is not
         # changed; for new_shape, a non_uniform_axis should be interpolated to a
@@ -3916,7 +3997,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     rebin.__doc__ %= (REBIN_ARGS, OUT_ARG)
 
     def split(self, axis="auto", number_of_parts="auto", step_sizes="auto"):
-        """Splits the data into several signals.
+        """Split the data into several signals.
 
         The split can be defined by giving the `number_of_parts`, a homogeneous
         step size, or a list of customized step sizes. By default (``'auto'``),
@@ -3925,12 +4006,14 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         Parameters
         ----------
         axis %s
+
             If ``'auto'`` and if the object has been created with
             :func:`~hyperspy.api.stack` (and ``stack_metadata=True``),
             this method will return the former list of signals (information
             stored in `metadata._HyperSpy.Stacking_history`).
             If it was not created with :func:`~hyperspy.api.stack`,
             the last navigation axis will be used.
+
         number_of_parts : str or int
             Number of parts in which the spectrum image will be split. The
             splitting is homogeneous. When the axis size is not divisible
@@ -3955,16 +4038,15 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> s.split(step_sizes=[1, 2])
         [<Signal1D, title: , dimensions: (3, 1|2)>, <Signal1D, title: , dimensions: (3, 2|2)>]
 
-        Raises
-        ------
-        NotImplementedError
-            If trying to split along a non-uniform axis.
+        Notes
+        -----
+        Splitting preserves the calibration of uniform and non-uniform axes,
+        including functional axes.
 
         Returns
         -------
         list of :class:`~hyperspy.api.signals.BaseSignal`
-            A list of the split signals
-
+            A list of the split signals.
         """
         if number_of_parts != "auto" and step_sizes != "auto":
             raise ValueError(
@@ -3988,10 +4070,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         axis = self.axes_manager[axis_in_manager].index_in_array
         len_axis = self.axes_manager[axis_in_manager].size
-        if self.axes_manager[axis].is_uniform is False:
-            raise NotImplementedError(
-                "Splitting of signals over a non-uniform axis is not implemented"
-            )
 
         if number_of_parts == "auto" and step_sizes == "auto":
             step_sizes = 1
@@ -4011,11 +4089,16 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         cut_index = np.array([0] + step_sizes).cumsum()
 
         axes_dict = signal_dict["axes"]
+        original_axis = self.axes_manager._axes[axis]
         for i in range(len(cut_index) - 1):
-            axes_dict[axis]["offset"] = self.axes_manager._axes[axis].index2value(
-                cut_index[i]
-            )
-            axes_dict[axis]["size"] = cut_index[i + 1] - cut_index[i]
+            if original_axis.is_uniform:
+                # Avoid constructing the full coordinate array for every split.
+                axes_dict[axis]["offset"] = original_axis.index2value(cut_index[i])
+                axes_dict[axis]["size"] = cut_index[i + 1] - cut_index[i]
+            else:
+                split_axis = original_axis.copy()
+                split_axis._slice_me(slice(cut_index[i], cut_index[i + 1]))
+                axes_dict[axis] = split_axis.get_axis_dictionary()
             data = self.data[
                 (slice(None),) * axis
                 + (slice(cut_index[i], cut_index[i + 1]), Ellipsis)
@@ -4104,23 +4187,23 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         self._assign_subclass()
 
     def unfold(self, unfold_navigation=True, unfold_signal=True):
-        """Modifies the shape of the data by unfolding the signal and
-        navigation dimensions separately
+        """Modify the shape of the data by unfolding the signal and
+        navigation dimensions separately.
 
         Parameters
         ----------
         unfold_navigation : bool
             Whether or not to unfold the navigation dimension(s) (default:
-            ``True``)
+            ``True``).
         unfold_signal : bool
             Whether or not to unfold the signal dimension(s) (default:
-            ``True``)
+            ``True``).
 
         Returns
         -------
-        needed_unfolding : bool
+        bool
             Whether or not one of the axes needed unfolding (and that
-            unfolding was performed)
+            unfolding was performed).
 
         Notes
         -----
@@ -4153,7 +4236,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> with s.unfolded():
         ...     # Do whatever needs doing while unfolded here
         ...     pass
-
         """
         unfolded = self.unfold(unfold_navigation, unfold_signal)
         try:
@@ -4164,13 +4246,13 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
     def unfold_navigation_space(self):
         """Modify the shape of the data to obtain a navigation space of
-        dimension 1
+        dimension 1.
 
         Returns
         -------
-        needed_unfolding : bool
+        bool
             Whether or not the navigation space needed unfolding (and whether
-            it was performed)
+            it was performed).
         """
 
         if self.axes_manager.navigation_dimension < 2:
@@ -4190,13 +4272,13 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
     def unfold_signal_space(self):
         """Modify the shape of the data to obtain a signal space of
-        dimension 1
+        dimension 1.
 
         Returns
         -------
-        needed_unfolding : bool
+        bool
             Whether or not the signal space needed unfolding (and whether
-            it was performed)
+            it was performed).
         """
         if self.axes_manager.signal_dimension < 2:
             needed_unfolding = False
@@ -4215,7 +4297,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         return needed_unfolding
 
     def fold(self):
-        """If the signal was previously unfolded, fold it back"""
+        """If the signal was previously unfolded, fold it back."""
         folding = self.metadata._HyperSpy.Folding
         # Note that == must be used instead of is True because
         # if the value was loaded from a file its type can be np.bool_
@@ -4453,7 +4535,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.sum(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
 
         if axis is None:
@@ -4477,7 +4558,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     sum.__doc__ %= (MANY_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def max(self, axis=None, out=None, rechunk=False):
-        """Returns a signal with the maximum of the signal along at least one
+        """Return a signal with the maximum of the signal along at least one
         axis.
 
         Parameters
@@ -4488,9 +4569,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the maximum of the provided Signal over the
-            specified axes
+            specified axes.
 
         See Also
         --------
@@ -4504,7 +4585,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.max(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         if axis is None:
             axis = self.axes_manager.navigation_axes
@@ -4515,7 +4595,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     max.__doc__ %= (MANY_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def min(self, axis=None, out=None, rechunk=False):
-        """Returns a signal with the minimum of the signal along at least one
+        """Return a signal with the minimum of the signal along at least one
         axis.
 
         Parameters
@@ -4526,9 +4606,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the minimum of the provided Signal over the
-            specified axes
+            specified axes.
 
         See Also
         --------
@@ -4542,7 +4622,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.min(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         if axis is None:
             axis = self.axes_manager.navigation_axes
@@ -4553,7 +4632,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     min.__doc__ %= (MANY_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def mean(self, axis=None, out=None, rechunk=False):
-        """Returns a signal with the average of the signal along at least one
+        """Return a signal with the average of the signal along at least one
         axis.
 
         Parameters
@@ -4564,9 +4643,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the mean of the provided Signal over the
-            specified axes
+            specified axes.
 
         See Also
         --------
@@ -4580,7 +4659,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.mean(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         if axis is None:
             axis = self.axes_manager.navigation_axes
@@ -4591,7 +4669,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     mean.__doc__ %= (MANY_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def std(self, axis=None, out=None, rechunk=False):
-        """Returns a signal with the standard deviation of the signal along
+        """Return a signal with the standard deviation of the signal along
         at least one axis.
 
         Parameters
@@ -4602,9 +4680,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the standard deviation of the provided
-            Signal over the specified axes
+            Signal over the specified axes.
 
         See Also
         --------
@@ -4618,7 +4696,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.std(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         if axis is None:
             axis = self.axes_manager.navigation_axes
@@ -4629,7 +4706,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     std.__doc__ %= (MANY_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def var(self, axis=None, out=None, rechunk=False):
-        """Returns a signal with the variances of the signal along at least one
+        """Return a signal with the variances of the signal along at least one
         axis.
 
         Parameters
@@ -4640,9 +4717,9 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the variance of the provided Signal over the
-            specified axes
+            specified axes.
 
         See Also
         --------
@@ -4656,7 +4733,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.var(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         if axis is None:
             axis = self.axes_manager.navigation_axes
@@ -4737,7 +4813,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     nanvar.__doc__ %= NAN_FUNC.format("var")
 
     def diff(self, axis, order=1, out=None, rechunk=False):
-        """Returns a signal with the ``n``-th order discrete difference along
+        """Return a signal with the ``n``-th order discrete difference along
         given axis. `i.e.` it calculates the difference between consecutive
         values in the given axis: ``out[n] = a[n+1] - a[n]``. See
         :func:`numpy.diff` for more details.
@@ -4778,7 +4854,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.diff(0)
         <BaseSignal, title: , dimensions: (|1023, 64, 64)>
-
         """
         if not self.axes_manager[axis].is_uniform:
             raise NotImplementedError(
@@ -4816,11 +4891,11 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         Parameters
         ----------
         axis %s
-        order: int
+        order : int
             The order of the derivative.
         %s
         **kwargs : dict
-            All extra keyword arguments are passed to :func:`numpy.gradient`
+            All extra keyword arguments are passed to :func:`numpy.gradient`.
 
         Returns
         -------
@@ -4837,7 +4912,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         See Also
         --------
         integrate1D, integrate_simpson
-
         """
         # rechunk was a valid keyword up to HyperSpy 1.6
         if "rechunk" in kwargs:
@@ -4881,7 +4955,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the integral of the provided Signal along
             the specified axis.
 
@@ -4897,7 +4971,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.integrate_simpson(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         axis = self.axes_manager[axis]
         s = out or self._deepcopy_with_new_data(None)
@@ -4936,14 +5009,14 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             windows, respectively (default is ``False``).
         real_fft_only : bool, default False
             If ``True`` and data is real-valued, uses :func:`numpy.fft.rfftn`
-            instead of :func:`numpy.fft.fftn`
+            instead of :func:`numpy.fft.fftn`.
         **kwargs : dict
-            other keyword arguments are described in :func:`numpy.fft.fftn`
+            Other keyword arguments are described in :func:`numpy.fft.fftn`.
 
         Returns
         -------
-        s : :class:`~hyperspy._signals.complex_signal.ComplexSignal`
-            A Signal containing the result of the FFT algorithm
+        :class:`~hyperspy._signals.complex_signal.ComplexSignal`
+            A Signal containing the result of the FFT algorithm.
 
         Raises
         ------
@@ -5034,12 +5107,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             If ``True``, returns only the real part of the inverse FFT.
             If ``False``, returns all parts.
         **kwargs : dict
-            other keyword arguments are described in :func:`numpy.fft.ifftn`
+            Other keyword arguments are described in :func:`numpy.fft.ifftn`.
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
-            A Signal containing the result of the inverse FFT algorithm
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
+            A Signal containing the result of the inverse FFT algorithm.
 
         Raises
         ------
@@ -5116,7 +5189,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the integral of the provided Signal along
             the specified axis.
 
@@ -5131,7 +5204,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.integrate1D(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         axis = self.axes_manager[axis]
         if isinstance(axis, tuple):
@@ -5144,7 +5216,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     integrate1D.__doc__ %= (ONE_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def indexmin(self, axis, out=None, rechunk=False):
-        """Returns a signal with the index of the minimum along an axis.
+        """Return a signal with the index of the minimum along an axis.
 
         Parameters
         ----------
@@ -5154,7 +5226,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the indices of the minimum along the
             specified axis. Note: the data `dtype` is always ``int``.
 
@@ -5169,7 +5241,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.indexmin(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         return self._apply_function_on_data_and_remove_axis(
             np.argmin, axis, out=out, rechunk=rechunk
@@ -5178,7 +5249,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     indexmin.__doc__ %= (ONE_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def indexmax(self, axis, out=None, rechunk=False):
-        """Returns a signal with the index of the maximum along an axis.
+        """Return a signal with the index of the maximum along an axis.
 
         Parameters
         ----------
@@ -5188,7 +5259,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the indices of the maximum along the
             specified axis. Note: the data `dtype` is always ``int``.
 
@@ -5203,7 +5274,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.indexmax(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         return self._apply_function_on_data_and_remove_axis(
             np.argmax, axis, out=out, rechunk=rechunk
@@ -5212,7 +5282,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     indexmax.__doc__ %= (ONE_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def valuemax(self, axis, out=None, rechunk=False):
-        """Returns a signal with the value of coordinates of the maximum along
+        """Return a signal with the value of coordinates of the maximum along
         an axis.
 
         Parameters
@@ -5223,7 +5293,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        s : :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
             A new Signal containing the calibrated coordinate values of the
             maximum along the specified axis.
 
@@ -5243,7 +5313,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <BaseSignal, title: , dimensions: (|1024, 64, 64)>
         >>> s.valuemax(0)
         <Signal2D, title: , dimensions: (|64, 64)>
-
         """
         idx = self.indexmax(axis)
         data = self.axes_manager[axis].index2value(idx.data)
@@ -5257,7 +5326,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     valuemax.__doc__ %= (ONE_AXIS_PARAMETER, OUT_ARG, RECHUNK_ARG)
 
     def valuemin(self, axis, out=None, rechunk=False):
-        """Returns a signal with the value of coordinates of the minimum along
+        """Return a signal with the value of coordinates of the minimum along
         an axis.
 
         Parameters
@@ -5279,7 +5348,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         hyperspy.api.signals.BaseSignal.std, hyperspy.api.signals.BaseSignal.var,
         hyperspy.api.signals.BaseSignal.indexmax, hyperspy.api.signals.BaseSignal.indexmin,
         hyperspy.api.signals.BaseSignal.valuemax
-
         """
         idx = self.indexmin(axis)
         data = self.axes_manager[axis].index2value(idx.data)
@@ -5312,12 +5380,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         %s
         %s
         **kwargs
-            other keyword arguments (weight and density) are described in
+            Other keyword arguments (weight and density) are described in
             :func:`numpy.histogram`.
 
         Returns
         -------
-        hist_spec : :class:`~.api.signals.Signal1D`
+        :class:`~.api.signals.Signal1D`
             A 1D spectrum instance containing the histogram.
 
         Notes
@@ -5337,7 +5405,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> s.get_histogram().plot()
         >>> # Plot the histogram of the signal at the current coordinates
         >>> s.get_current_signal().get_histogram().plot()
-
         """
         from hyperspy import signals
 
@@ -5460,7 +5527,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             If ``False``, all warnings will be added to the logger.
             Default is ``False``.
         **kwargs : dict
-            All extra keyword arguments are passed to the provided function
+            All extra keyword arguments are passed to the provided function.
 
         Notes
         -----
@@ -5527,7 +5594,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         ...    inplace=True, navigation_chunks=(2,2)
         ... )
         >>> s.compute()
-
         """
         if lazy_output is None:
             lazy_output = self._lazy
@@ -6106,7 +6172,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             if defined. Otherwise, suppose pure Poissonian noise (*i.e.*
             ``correlation_factor=1``). If not ``None``, the value is stored in
             `metadata.Signal.Noise_properties.Variance_linear_model`.
-
         """
         if expected_value is None:
             expected_value = self
@@ -6166,11 +6231,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         variance : None or float or :class:`~hyperspy.signal.BaseSignal` (or subclass)
             Value or values of the noise variance. A value of None is
             equivalent to clearing the variance.
-
-        Returns
-        -------
-        None
-
         """
         if isinstance(variance, BaseSignal):
             if (
@@ -6198,16 +6258,11 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Equivalent to ``s.metadata.Signal.Noise_properties.variance``.
 
-        Parameters
-        ----------
-        None
-
         Returns
         -------
-        variance : None or float or :class:`~hyperspy.signal.BaseSignal` (or subclass)
+        None or float or :class:`~hyperspy.signal.BaseSignal` (or subclass)
             Noise variance of the signal, if set.
             Otherwise returns None.
-
         """
         if "Signal.Noise_properties.variance" in self.metadata:
             return self.metadata.Signal.Noise_properties.variance
@@ -6215,7 +6270,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         return None
 
     def get_current_signal(self, auto_title=True, auto_filename=True, as_numpy=False):
-        """Returns the data at the current coordinates as a
+        """Return the data at the current coordinates as a
         :class:`~hyperspy.signal.BaseSignal` subclass.
 
         The signal subclass is the same as that of the current object. All the
@@ -6238,8 +6293,8 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        cs : :class:`~hyperspy.signal.BaseSignal` (or subclass)
-            The data at the current coordinates as a Signal
+        :class:`~hyperspy.signal.BaseSignal` (or subclass)
+            The data at the current coordinates as a Signal.
 
         Examples
         --------
@@ -6249,7 +6304,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> im.axes_manager.indices = (2, 1)
         >>> im.get_current_signal()
         <Signal2D, title:  (2, 1), dimensions: (|32, 32)>
-
         """
         metadata = self.metadata.deepcopy()
 
@@ -6403,7 +6457,16 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             s = BaseSignal(data)
             s.set_signal_type(self.metadata.Signal.signal_type)
         else:
-            s = self.__class__(data, axes=self.axes_manager._get_signal_axes_dicts())
+            # When called on a lazy signal with numpy data, we must return
+            # a non-lazy signal of the same kind (e.g. LazySignal1D -> Signal1D).
+            # We walk up the MRO to find the first non-lazy equivalent class.
+            if self._lazy and not utils.is_dask_array(data):
+                for signal_cls in self.__class__.__mro__[1:]:
+                    if not issubclass(signal_cls, signals.LazySignal):
+                        break
+            else:
+                signal_cls = self.__class__
+            s = signal_cls(data, axes=self.axes_manager._get_signal_axes_dicts())
         if utils.is_dask_array(data):
             s = s.as_lazy()
         return s
@@ -6453,7 +6516,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         <Signal1D, title: , dimensions: (6, 5, 4|3)>
         >>> img.as_signal1D(0)
         <Signal1D, title: , dimensions: (6, 5, 3|4)>
-
         """
         sp = self.transpose(signal_axes=[spectral_axis], optimize=optimize)
         if out is None:
@@ -6507,7 +6569,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         >>> s.to_signal2D((1, 2))
         <Signal2D, title: , dimensions: (2, 5|4, 3)>
-
         """
         if self.data.ndim < 2:
             raise DataDimensionError(
@@ -6625,7 +6686,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> s.set_signal_type()
         >>> s
         <Signal1D, title: , dimensions: (|4)>
-
         """
         if signal_type is None:
             raise TypeError("The `signal_type` argument must be of string type.")
@@ -6644,12 +6704,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         Parameters
         ----------
         origin : str
-            Typically ``'experiment'`` or ``'simulation'``
+            Typically ``'experiment'`` or ``'simulation'``.
         """
         self.metadata.Signal.signal_origin = origin
 
     def print_summary_statistics(self, formatter="%.3g", rechunk=False):
-        """Prints the five-number summary statistics of the data, the mean, and
+        """Print the five-number summary statistics of the data, the mean, and
         the standard deviation.
 
         Prints the mean, standard deviation (std), maximum (max), minimum
@@ -6659,13 +6719,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         Parameters
         ----------
         formatter : str
-           The number formatter to use for the output
+           The number formatter to use for the output.
         %s
 
         See Also
         --------
         get_histogram
-
         """
         from hyperspy.misc.model_tools import SummaryStatistics
         from hyperspy.misc.utils import display
@@ -6726,7 +6785,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     ):
         """
         Add one or several markers to the signal or navigator plot and plot
-        the signal, if not yet plotted (by default)
+        the signal, if not yet plotted (by default).
 
         Parameters
         ----------
@@ -6739,7 +6798,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             indices. See the examples for info.
         plot_on_signal : bool, default True
             If ``True``, add the marker to the signal.
-            If ``False``, add the marker to the navigator
+            If ``False``, add the marker to the navigator.
         plot_marker : bool, default True
             If ``True``, plot the marker.
         permanent : bool, default True
@@ -6783,7 +6842,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         ...     marker = hs.plot.markers.Points(rng.random(2))
         ...     marker_list.append(marker)
         >>> s.add_marker(marker_list, permanent=True)
-
         """
         if not plot_marker and not permanent:
             warnings.warn("`plot_marker=False` and `permanent=False` does nothing")
@@ -6886,7 +6944,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         This method uses :func:`numpy.random.poisson`
         (or :func:`dask.array.random.poisson` for lazy signals)
         to generate the Poissonian noise.
-
         """
         kwargs = {}
         random_state = check_random_state(random_state, lazy=self._lazy)
@@ -6922,7 +6979,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         This method uses :func:`numpy.random.normal` (or
         :func:`dask.array.random.normal` for lazy signals)
         to generate the noise.
-
         """
 
         if self.data.dtype.char not in np.typecodes["AllFloat"]:
@@ -6947,15 +7003,15 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         self.events.data_changed.trigger(obj=self)
 
     def transpose(self, signal_axes=None, navigation_axes=None, optimize=False):
-        """Transposes the signal to have the required signal and navigation
+        """Transpose the signal to have the required signal and navigation
         axes.
 
         Parameters
         ----------
         signal_axes : None, int, or iterable type
-            The number (or indices) of axes to convert to signal axes
+            The number (or indices) of axes to convert to signal axes.
         navigation_axes : None, int, or iterable type
-            The number (or indices) of axes to convert to navigation axes
+            The number (or indices) of axes to convert to navigation axes.
         %s
 
         Notes
@@ -7000,7 +7056,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         >>> # The order of axes is preserved in both lists
         >>> s.transpose(navigation_axes=[1, 2, 3, 4, 5, 8], signal_axes=[0, 6, 7])
         <BaseSignal, title: , dimensions: (8, 7, 6, 5, 4, 1|9, 3, 2)>
-
         """
 
         if self.axes_manager.ragged:
@@ -7138,7 +7193,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         Parameters
         ----------
         window : str, optional
-            Select between {``'hann'`` (default), ``'hamming'``, or ``'tukey'``}
+            Select between {``'hann'`` (default), ``'hamming'``, or ``'tukey'``}.
         hann_order : None or int, optional
             Only used if ``window='hann'``
             If integer `n` is provided, a Hann window of `n`-th order will be
@@ -7160,7 +7215,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        out : :class:`~hyperspy.signal.BaseSignal` (or subclass), optional
+        :class:`~hyperspy.signal.BaseSignal` (or subclass), optional
             If ``inplace=False``, returns the apodized signal of the same
             type as the provided Signal.
 
@@ -7315,11 +7370,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             Raise expection if cupy is not installed.
         BaseException
             Raise expection if signal is lazy.
-
-        Returns
-        -------
-        None.
-
         """
         if self._lazy:
             raise LazyCupyConversion
@@ -7339,11 +7389,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         ------
         BaseException
             Raise expection if signal is lazy.
-
-        Returns
-        -------
-        None.
-
         """
         if self._lazy:  # pragma: no cover
             raise LazyCupyConversion
@@ -7353,6 +7398,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         r"""
         Remove spikes (intense pixels that may have been generated by X-ray or
         cosmic ray events) from data.
+
         Values fullfilling the following condition will be replaced by their local
         median:
 
@@ -7390,7 +7436,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         Returns
         -------
-        signal : subclass of BaseSignal
+        subclass of BaseSignal
             If ``inplace=False``, the signal with removed spikes.
 
         See Also

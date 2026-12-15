@@ -25,10 +25,8 @@ import warnings
 from contextlib import contextmanager
 from functools import partial
 
-import cloudpickle
 import numpy as np
 import scipy
-from packaging.version import Version
 
 from hyperspy import signals
 from hyperspy.component import Component
@@ -42,6 +40,9 @@ from hyperspy.external.progressbar import progressbar
 from hyperspy.io import assign_signal_subclass
 from hyperspy.misc import dask_utils, utils
 from hyperspy.misc.export_dictionary import (
+    _loads,
+    _preflight_pickled_content,
+    check_that_flags_make_sense,
     export_to_dictionary,
     load_from_dictionary,
     parse_flag_string,
@@ -60,8 +61,13 @@ SKLEARN_INSTALLED = importlib.util.find_spec("sklearn") is not None
 
 _logger = logging.getLogger(__name__)
 
-_COMPONENTS = ALL_EXTENSIONS["components1D"]
-_COMPONENTS.update(ALL_EXTENSIONS["components1D"])
+# Merge 1D and 2D components into one lookup; 1D entries win on a
+# duplicate id (the only shipped duplicate is `Expression`, with an
+# identical spec). `ALL_EXTENSIONS` itself must not be mutated.
+_COMPONENTS = {
+    **ALL_EXTENSIONS["components2D"],
+    **ALL_EXTENSIONS["components1D"],
+}
 EXSPY_HSPY_COMPONENTS = (
     "EELSArctan",
     "EELSCLEdge",
@@ -104,7 +110,27 @@ def _twinned_parameter(parameter):
         return None
 
 
-def reconstruct_component(comp_dictionary, **init_args):
+def reconstruct_component(comp_dictionary, init_args=None):
+    """Reconstruct a component from its stored dictionary.
+
+    Pickled content is only loaded when this function runs inside a public
+    restore call made with ``trusted=True``; otherwise
+    :class:`~hyperspy.exceptions.UnsafeLegacyContent` is raised.
+
+    Parameters
+    ----------
+    comp_dictionary : dict
+        The component dictionary stored in the model dictionary.
+    init_args : dict or None
+        Initialisation arguments for the component class.
+    """
+    _id = comp_dictionary["_id_name"]
+    if not isinstance(_id, str):
+        # Validate before the legacy comparisons below: a non-string
+        # `_id_name` (e.g. a list or a NumPy array) would otherwise fail
+        # the `==` comparisons or the registry lookup with an unhandled
+        # error instead of naming the bad field.
+        raise ValueError(f"Invalid component `_id_name` {_id!r}: expected a string")
     # Restoring of Voigt and Arctan components saved with Hyperspy <v1.6
     if (
         comp_dictionary["_id_name"] == "Voigt"
@@ -133,7 +159,10 @@ def reconstruct_component(comp_dictionary, **init_args):
         # When a component is not registered using the extension mechanism,
         # it is serialized using cloudpickle.
         try:
-            _class = cloudpickle.loads(comp_dictionary["_class_dump"])
+            _class = _loads(
+                comp_dictionary["_class_dump"],
+                f"the stored class of component {_id!r}",
+            )
         except TypeError:  # pragma: no cover
             # https://github.com/cloudpipe/cloudpickle/blob/master/README.md
             raise TypeError(
@@ -152,7 +181,20 @@ def reconstruct_component(comp_dictionary, **init_args):
             + f"`{comp_dictionary['package']}` Python package, but "
             + f"{comp_dictionary['package']} is not installed."
         )
-    return _class(**init_args)
+    init_args = {} if init_args is None else init_args
+    for key in init_args:
+        if not isinstance(key, str) or key.startswith("__"):
+            raise ValueError(
+                f"The stored arguments of component '{_id}' are not valid "
+                f"for the installed class: invalid argument name {key!r}."
+            )
+    try:
+        return _class(**init_args)
+    except (TypeError, AttributeError) as e:
+        raise ValueError(
+            f"The stored arguments of component '{_id}' are not valid for "
+            "the installed class."
+        ) from e
 
 
 def _check_parameter_values_are_set(component, nav_slices):
@@ -365,7 +407,6 @@ class ModelComponents(object):
     """Container for model components.
 
     Useful to provide tab completion when running in IPython.
-
     """
 
     def __init__(self, model):
@@ -473,7 +514,6 @@ class BaseModel(list):
     See Also
     --------
     hyperspy.models.model1d.Model1D, hyperspy.models.model2d.Model2D
-
     """
 
     # Defined in subclass
@@ -536,7 +576,7 @@ class BaseModel(list):
 
     @property
     def dof(self):
-        """Degrees of freedom of the signal (0 if not yet fit)"""
+        """Degrees of freedom of the signal (0 if not yet fit)."""
         return self._dof
 
     @property
@@ -564,7 +604,7 @@ class BaseModel(list):
 
     def set_signal_range_from_mask(self, mask):
         """
-        Use the signal ranges as defined by the mask
+        Use the signal ranges as defined by the mask.
 
         Parameters
         ----------
@@ -586,7 +626,6 @@ class BaseModel(list):
         >>> mask = (s.sum() > 5)
         >>> m = s.create_model()
         >>> m.set_signal_range_from_mask(mask.data)
-
         """
         if mask.dtype != bool:
             raise ValueError("`mask` argument must be an array with boolean dtype.")
@@ -597,7 +636,7 @@ class BaseModel(list):
         self._channel_switches[:] = mask
 
     def store(self, name=None):
-        """Stores current model in the original signal
+        """Store current model in the original signal.
 
         Parameters
         ----------
@@ -610,16 +649,16 @@ class BaseModel(list):
         s.models.store(self, name)
 
     def save(self, file_name, name=None, **kwargs):
-        """Saves signal and its model to a file
+        """Save signal and its model to a file.
 
         Parameters
         ----------
-            file_name : str
-                Name of the file
-            name : {None, str}
-                Stored model name. Auto-generated if left empty
-            **kwargs :
-                Other keyword arguments are passed onto `BaseSignal.save()`
+        file_name : str
+            Name of the file.
+        name : {None, str}
+            Stored model name. Auto-generated if left empty.
+        **kwargs :
+            Other keyword arguments are passed onto `BaseSignal.save()`.
         """
         if self.signal is None:
             raise ValueError("Currently cannot save models with no signal")
@@ -645,29 +684,80 @@ class BaseModel(list):
             * any field from _whitelist.keys()
         """
 
+        _preflight_pickled_content(dic.get("components", []))
         if "components" in dic:
             while len(self) != 0:
                 self.remove(self[0])
             id_dict = {}
 
             for comp in dic["components"]:
+                # Validate before the first use: the whitelist is read below
+                # and the twin wiring after it, so a malformed whitelist
+                # must fail here rather than as a raw AttributeError.
+                if not isinstance(comp, dict) or not isinstance(
+                    comp.get("_whitelist"), dict
+                ):
+                    raise ValueError(
+                        f"Invalid component dictionary {comp!r}: expected a "
+                        "dictionary with a `_whitelist` dictionary of flags"
+                    )
                 init_args = {}
                 for k, flags_str in comp["_whitelist"].items():
-                    if not len(flags_str):
+                    flags = parse_flag_string(flags_str)
+                    # An incompatible pair (e.g. `id,init`) would otherwise
+                    # pass the saved value into the component constructor as
+                    # a duplicate keyword before any later check.
+                    check_that_flags_make_sense(flags)
+                    if not flags[0]:
                         continue
-                    if "init" in parse_flag_string(flags_str):
-                        init_args[k] = reconstruct_object(flags_str, comp[k])
+                    if "init" in flags:
+                        if k not in comp:
+                            raise ValueError(
+                                f"Invalid component `_whitelist`: key {k!r} is "
+                                "missing from the dictionary"
+                            )
+                        init_args[k] = reconstruct_object(flags, comp[k])
 
-                self.append(reconstruct_component(comp, **init_args))
+                self.append(reconstruct_component(comp, init_args))
                 id_dict.update(self[-1]._load_dictionary(comp))
             # deal with twins:
             for comp in dic["components"]:
                 for par in comp["parameters"]:
-                    for tw in par["_twins"]:
-                        id_dict[tw].twin = id_dict[par["self"]]
+                    twins = par["_twins"]
+                    if not isinstance(twins, (list, tuple)):
+                        raise ValueError(
+                            f"Invalid `_twins` {twins!r}: expected a list of "
+                            "parameter ids"
+                        )
+                    self_id = par["self"]
+                    for tw in twins:
+                        if not isinstance(tw, int):
+                            raise ValueError(
+                                f"Invalid twin reference {tw!r}: expected a "
+                                "parameter id (int)"
+                            )
+                        if tw == self_id:
+                            # A parameter twinned to itself would recurse
+                            # without bound when its value is read.
+                            raise ValueError(
+                                "Invalid twin reference: a parameter cannot "
+                                "be twinned to itself"
+                            )
+                        if tw not in id_dict:
+                            raise ValueError(
+                                f"Invalid twin reference {tw}: no parameter "
+                                "with this id exists in the model"
+                            )
+                        id_dict[tw].twin = id_dict[self_id]
 
         if "_whitelist" in dic:
-            channel_switches = dic["_whitelist"].pop("channel_switches", None)
+            # Validate before the `.pop()` below reads it.
+            whitelist = dic["_whitelist"]
+            if not isinstance(whitelist, dict):
+                raise ValueError(
+                    f"Invalid `_whitelist` {whitelist!r}: expected a dictionary of flags"
+                )
+            channel_switches = whitelist.pop("channel_switches", None)
             if channel_switches:
                 # Before channel_switches was privatised
                 dic["_whitelist"]["_channel_switches"] = channel_switches
@@ -744,7 +834,8 @@ class BaseModel(list):
 
         Parameters
         ----------
-        iterable: iterable of `Component` instances.
+        iterable : iterable of :class:`~hyperspy.component.Component`
+            The components to append to the model.
         """
         for object in iterable:
             self.append(object)
@@ -772,7 +863,6 @@ class BaseModel(list):
         Or like this:
 
         >>> m.remove(0)
-
         """
         thing = self._get_component(thing)
         if not np.iterable(thing):
@@ -802,7 +892,7 @@ class BaseModel(list):
         block_size_limit=None,
         **kwargs,
     ):
-        """Returns a recreation of the dataset using the model.
+        """Return a recreation of the dataset using the model.
 
         By default, the signal range outside of the fitted range is filled with nans.
 
@@ -836,7 +926,6 @@ class BaseModel(list):
         >>> m.append(l2)
         >>> s1 = m.as_signal()
         >>> s2 = m.as_signal(component_list=[l1])
-
         """
         if show_progressbar is None:
             show_progressbar = preferences.General.show_progressbar
@@ -860,11 +949,7 @@ class BaseModel(list):
         if components_with_function_nd:
             # Get data array for all components with function_nd
             if lazy_output:
-                import dask
-
                 # Issue with passing the model object to _get_model_data_chunk
-                if Version(dask.__version__) < Version("2024.12.0"):
-                    raise RuntimeError("Lazy support needs dask >= 2024.12.0")
                 data_ = _model_as_signal_lazy_data(
                     self, components_with_function_nd, chunks, block_size_limit
                 )
@@ -1012,7 +1097,6 @@ class BaseModel(list):
         See Also
         --------
         suspend_update
-
         """
         if self._plot_active is True and self._suspend_update is False:
             try:
@@ -1032,7 +1116,7 @@ class BaseModel(list):
 
     @contextmanager
     def suspend_update(self, update_on_resume=True):
-        """Prevents plot from updating until 'with' clause completes.
+        """Prevent plot from updating until 'with' clause completes.
 
         See Also
         --------
@@ -1279,7 +1363,6 @@ class BaseModel(list):
         See Also
         --------
         store_current_values
-
         """
         cm = self.suspend_update if self._plot_active else utils.dummy_context_manager
         with cm(update_on_resume=update_on_resume):
@@ -1304,7 +1387,7 @@ class BaseModel(list):
         Parameters
         ----------
         array : array
-            array with the parameter values
+            Array with the parameter values.
         array_std : {None, array}
             array with the standard deviations of parameters
         """
@@ -1652,13 +1735,44 @@ class BaseModel(list):
             if calculate_errors:
                 arrays.append(fit_output["perror"])
 
-            outputs = dask_utils._compute(
-                arrays, show_progressbar=kwargs.get("show_progressbar")
-            )
-
-            fit_output["x"] = outputs[0]
-            if calculate_errors:
-                fit_output["perror"] = outputs[1]
+            try:
+                outputs = dask_utils._compute(
+                    arrays, show_progressbar=kwargs.get("show_progressbar")
+                )
+            except np.linalg.LinAlgError:
+                # dask implements lstsq with a QR decomposition followed by a
+                # triangular solve, which raises on a rank-deficient design
+                # matrix, while numpy's SVD-based lstsq returns the
+                # minimum-norm solution (see https://github.com/dask/dask/issues/12610).
+                # Fall back to the eager numpy implementation (including the
+                # covariance, which _calculate_covariance estimates
+                # rank-tolerantly) so that lazy and non-lazy fits agree.
+                _logger.warning(
+                    "The linear least-squares problem is rank deficient: at "
+                    "least one component evaluates to (numerically) zero "
+                    "over the fitted range. The coefficients and their "
+                    "covariance are estimated with the non-lazy "
+                    "implementation."
+                )
+                result, residual, *_ = np.linalg.lstsq(
+                    np.asanyarray(comp_values.T), target_signal.T, rcond=None
+                )
+                fit_output["x"] = result.T
+                if calculate_errors:
+                    covariance = _calculate_covariance(
+                        target_signal=np.asarray(target_signal),
+                        coefficients=fit_output["x"],
+                        component_data=comp_values,
+                        residual=None,
+                        lazy=False,
+                    )
+                    std_error = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
+                    fit_output["covar"] = covariance
+                    fit_output["perror"] = np.abs(fit_output["x"]) * std_error
+            else:
+                fit_output["x"] = outputs[0]
+                if calculate_errors:
+                    fit_output["perror"] = outputs[1]
 
         if not only_current:
             # The nav shape will have been flattened. We reshape it here.
@@ -1792,17 +1906,13 @@ class BaseModel(list):
         fd_scheme="2-point",
         **kwargs,
     ):
-        """Fits the model to the experimental data.
+        """Fit the model to the experimental data.
 
         Read more in the :ref:`User Guide <model.fitting>`.
 
         Parameters
         ----------
         %s
-
-        Returns
-        -------
-        None
 
         Notes
         -----
@@ -1827,7 +1937,6 @@ class BaseModel(list):
         See Also
         --------
         multifit, fit
-
         """
         cm = (
             self.suspend_update
@@ -2453,14 +2562,9 @@ class BaseModel(list):
             See the documentation for :meth:`~hyperspy.model.BaseModel.fit`
             for a list of valid arguments.
 
-        Returns
-        -------
-        None
-
         See Also
         --------
         fit
-
         """
         if show_progressbar is None:
             show_progressbar = preferences.General.show_progressbar
@@ -2683,7 +2787,6 @@ class BaseModel(list):
         Actually, as of HyperSpy 0.8 this is the only way to do so.
         However, this is known to be brittle. For example see
         https://github.com/hyperspy/hyperspy/issues/341.
-
         """
         kwds = {}
         i = 0
@@ -2696,7 +2799,7 @@ class BaseModel(list):
         np.savez(filename, **kwds)
 
     def load_parameters_from_file(self, filename):
-        """Loads the parameters array from a binary file written with the
+        """Load the parameters array from a binary file written with the
         :meth:`~hyperspy.model.BaseModel.save_parameters2file` function.
 
         Parameters
@@ -2714,7 +2817,6 @@ class BaseModel(list):
         this method can be used to recreate a model stored in a file. Actually,
         before HyperSpy 0.8 this is the only way to do so. However, this is known
         to be brittle. For example see https://github.com/hyperspy/hyperspy/issues/341.
-
         """
         f = np.load(filename)
         i = 0
@@ -2732,14 +2834,13 @@ class BaseModel(list):
 
         Parameters
         ----------
-        component_list : list of :class:`~hyperspy.component.Component`, optional
+        components_list : list of :class:`~hyperspy.component.Component`, optional
             If a list of components is given, the operation will be performed
             only in the value of the parameters of the given components.
             The components can be specified by name, index or themselves.
             If ``None`` (default), the active components will be considered.
         mask : numpy.ndarray of bool or None, optional
             The operation won't be performed where mask is True.
-
         """
         if components_list is None:
             components_list = self.active_components
@@ -2798,7 +2899,6 @@ class BaseModel(list):
         The name of the files will be determined by each the Component and
         each Parameter name attributes. Therefore, it is possible to customise
         the file names modify the name attributes.
-
         """
         component_list = self.active_components if only_active else self
         for component in component_list:
@@ -2807,7 +2907,7 @@ class BaseModel(list):
             )
 
     def plot_results(self, only_free=True, only_active=True):
-        """Plot the value of the parameters of the model
+        """Plot the value of the parameters of the model.
 
         Parameters
         ----------
@@ -2822,7 +2922,6 @@ class BaseModel(list):
         The name of the files will be determined by each the Component and
         each Parameter name attributes. Therefore, it is possible to customise
         the file names modify the name attributes.
-
         """
         component_list = self.active_components if only_active else self
         for component in component_list:
@@ -2831,7 +2930,7 @@ class BaseModel(list):
     def print_current_values(
         self, only_free=False, only_active=False, component_list=None
     ):
-        """Prints the current values of the parameters of all components.
+        """Print the current values of the parameters of all components.
 
         Parameters
         ----------
@@ -2839,7 +2938,7 @@ class BaseModel(list):
             If True, only components with free parameters will be printed. Within these,
             only parameters which are free will be printed.
         only_active : bool
-            If True, only values of active components will be printed
+            If True, only values of active components will be printed.
         component_list : None or list of :class:`~hyperspy.component.Component`
             If None, print all components.
         """
@@ -2860,7 +2959,7 @@ class BaseModel(list):
         only_nonlinear=False,
     ):
         """
-        Sets the parameters in a component in a model to not free.
+        Set the parameters in a component in a model to not free.
 
         Parameters
         ----------
@@ -2891,7 +2990,6 @@ class BaseModel(list):
         ... )
         >>> m.set_parameters_not_free(only_linear=True)
 
-
         See Also
         --------
         set_parameters_free
@@ -2921,7 +3019,7 @@ class BaseModel(list):
         only_nonlinear=False,
     ):
         """
-        Sets the parameters in a component in a model to free.
+        Set the parameters in a component in a model to free.
 
         Parameters
         ----------
@@ -2978,15 +3076,15 @@ class BaseModel(list):
         self, parameter_name, value, component_list=None, only_current=False
     ):
         """
-        Sets the value of a parameter in components in a model to a specified
-        value
+        Set the value of a parameter in components in a model to a specified
+        value.
 
         Parameters
         ----------
         parameter_name : str
-            Name of the parameter whose value will be changed
+            Name of the parameter whose value will be changed.
         value : float or int
-            The new value of the parameter
+            The new value of the parameter.
         component_list : None or list of :class:`~hyperspy.component.Component`, optional
             A list of components whose parameters will changed. The components
             can be specified by name, index or themselves. If None, use all
@@ -3009,7 +3107,6 @@ class BaseModel(list):
         >>> m.set_parameters_value(
         ...    'area', 5, component_list=[v1], only_current=True
         ... )
-
         """
 
         if not component_list:
@@ -3030,18 +3127,18 @@ class BaseModel(list):
                         _parameter.assign_current_value_to_all()
 
     def as_dictionary(self, fullcopy=True):
-        """Returns a dictionary of the model, including all components, degrees
+        """Return a dictionary of the model, including all components, degrees
         of freedom (dof) and chi-squared (chisq) with values.
 
         Parameters
         ----------
         fullcopy : bool, optional True
             Copies of objects are stored, not references. If any found,
-            functions will be pickled and signals converted to dictionaries
+            functions will be pickled and signals converted to dictionaries.
 
         Returns
         -------
-        dictionary : dict
+        dict
             A dictionary including at least the following fields:
 
             * components: a list of dictionaries of components, one per
@@ -3061,7 +3158,6 @@ class BaseModel(list):
         >>> m.append(l2)
         >>> d = m.as_dictionary()
         >>> m2 = s.create_model(dictionary=d)
-
         """
         dic = {"components": [c.as_dictionary(fullcopy) for c in self]}
 
@@ -3089,12 +3185,12 @@ class BaseModel(list):
         self, value, component_list=None, only_current=False
     ):
         """
-        Sets the component ``'active'`` parameter to a specified value.
+        Set the component ``'active'`` parameter to a specified value.
 
         Parameters
         ----------
         value : bool
-            The new value of the ``'active'`` parameter
+            The new value of the ``'active'`` parameter.
         component_list : list of :class:`~hyperspy.component.Component`, optional
             A list of components whose parameters will changed. The components
             can be specified by name, index or themselves.
@@ -3116,7 +3212,6 @@ class BaseModel(list):
         >>> m.set_component_active_value(
         ...    False, component_list=[v1], only_current=True
         ... )
-
         """
         if component_list is None:
             component_list = self
@@ -3157,17 +3252,17 @@ class BaseModel(list):
             return list.__getitem__(self, value)
 
     def create_samfire(self, workers=None, setup=True, **kwargs):
-        """Creates a SAMFire object.
+        """Create a SAMFire object.
 
         Parameters
         ----------
         workers : None or int
-            the number of workers to initialise.
+            The number of workers to initialise.
             If zero, all computations will be done serially.
             If None (default), will attempt to use (number-of-cores - 1),
             however if just one core is available, will use one worker.
         setup : bool
-            if the setup should be run upon initialization.
+            If the setup should be run upon initialization.
         **kwargs
             Any that will be passed to the _setup and in turn SamfirePool.
         """
@@ -3177,7 +3272,7 @@ class BaseModel(list):
 
     def print_model_statistics(self, thresholds=None, component_list=None):
         """
-        Computes and prints summary statistics (mean, standard deviation, min, max)
+        Compute and print summary statistics (mean, standard deviation, min, max)
         for all parameters of each component in a given model.
 
         Parameters

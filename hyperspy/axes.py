@@ -34,6 +34,7 @@ from hyperspy.defaults_parser import preferences
 from hyperspy.events import Event, Events
 from hyperspy.exceptions import VisibleDeprecationWarning
 from hyperspy.misc import array_tools, utils
+from hyperspy.misc._sympy_parse import lambdify_ordered, parse_expression
 from hyperspy.misc.math_tools import isfloat
 from hyperspy.ui_registry import add_gui_method, get_gui
 
@@ -584,6 +585,7 @@ class BaseDataAxis(t.HasTraits):
         Parameters
         ----------
         value : float or numpy.ndarray
+            The value(s) for which to find the closest index/indices.
         rounding : callable
             Handling of values between two axis points:
 
@@ -594,6 +596,7 @@ class BaseDataAxis(t.HasTraits):
         Returns
         -------
         int or numpy array
+            The closest index/indices to the given value(s).
 
         Raises
         ------
@@ -675,8 +678,10 @@ class BaseDataAxis(t.HasTraits):
 
         Returns
         -------
-        i2, i2 : float
-            The indices corresponding to the interval [v1, v2]
+        i1 : int
+            The index corresponding to the start of the interval [v1, v2].
+        i2 : int
+            The index corresponding to the end of the interval [v1, v2].
         """
         i1, i2 = 0, self.size - 1
         error_message = "Wrong order of the values: for axis with"
@@ -720,7 +725,6 @@ class BaseDataAxis(t.HasTraits):
         -------
         bool
             True if any changes were made, otherwise False.
-
         """
         any_changes = False
         changed = {}
@@ -789,7 +793,6 @@ class BaseDataAxis(t.HasTraits):
         ---------------- | ------ | ------ | ------- | ------- | ------
                   Energy |   1024 |      0 |     1.1 |  0.0033 |     eV
 
-
         See Also
         --------
         hyperspy.api.signals.BaseSignal.interpolate_on_axis
@@ -799,7 +802,6 @@ class BaseDataAxis(t.HasTraits):
         The function only converts the axis type and doesn't interpolate
         the data itself - see :meth:`~.api.signals.BaseSignal.interpolate_on_axis`
         to interpolate data on a uniform axis.
-
         """
         indices = np.arange(self.size)
         if keep_bounds:
@@ -918,7 +920,6 @@ class DataAxis(BaseDataAxis):
         ------
         ValueError
             If the axis values are not ordered.
-
         """
         if len(self.axis) > 1:
             if isinstance(self.axis, list):
@@ -951,7 +952,6 @@ class DataAxis(BaseDataAxis):
         -------
         bool
             True if any changes were made, otherwise False.
-
         """
         if attributes is None:
             attributes = ["axis"]
@@ -986,9 +986,21 @@ class FunctionalDataAxis(BaseDataAxis):
     evaluated to yield the axis points. The `expression` is a function defined
     as a ``string`` using the `SymPy <https://docs.sympy.org/latest/tutorial/intro.html>`_
     text expression format. An example would be ``expression = a / x + b``.
+    Expressions are parsed with a restricted parser that accepts arithmetic,
+    comparison and boolean operators and a subset of SymPy functions; any
+    other function name raises an error.
     Any variables in the expression, in this case ``a`` and ``b`` must be
     defined as additional attributes of the axis. The property ``is_uniform``
     is automatically set to ``False``.
+
+    .. note::
+
+       If you use HyperSpy ``<2.6.0``, do not load files containing untrusted
+       expressions. In affected versions, these expressions can execute Python
+       during axis construction, including with ``lazy=True``. Upgrade to
+       HyperSpy 2.6.0 or newer. Upgrading closes the code-execution issue; it
+       does not bound the time or memory an expression may consume.
+       See :ref:`trust-and-resource-limits`.
 
     ``x`` itself is an instance of `BaseDataAxis`. By default, it will be a
     `UniformDataAxis` with ``offset = 0`` and ``scale = 1`` of the given
@@ -997,10 +1009,40 @@ class FunctionalDataAxis(BaseDataAxis):
 
     Parameters
     ----------
-    expression: str
+    expression : str
         SymPy mathematical expression defining the axis.
     x : BaseDataAxis
         Defines x-values at which `expression` is evaluated.
+    **parameters : dict
+        Values for the variables in ``expression``. Each value must be a
+        finite real number.
+
+    Raises
+    ------
+    ValueError
+        If a value in ``parameters`` is not a finite real number or cannot
+        be represented as a finite float64 value. The error message names
+        the parameter.
+
+    Notes
+    -----
+    Parameter values are validated at construction. Integers and NumPy
+    real scalars are kept as given, so integer parameters keep their type
+    through save/load round-trips; other accepted numerics
+    (:class:`fractions.Fraction`, finite :class:`decimal.Decimal` values, and
+    finite SymPy real-number constants) are converted to ``float``. Boolean
+    and NumPy boolean values, NaN and infinite values, complex values,
+    strings and bytes, None, non-numeric objects, and ragged or nested
+    sequences are rejected. :class:`fractions.Fraction`, NumPy real scalars,
+    finite :class:`decimal.Decimal` values, and finite SymPy real-number
+    constants are accepted, although ``Decimal`` and SymPy ``NumberSymbol``
+    objects are not registered with Python's numeric abstract base classes.
+    Integers or fractions too large for float64 are rejected.
+
+    Invalid objects passed as ``x`` continue to raise the informative Traits
+    ``TraitError``. Direct assignment to :attr:`~.component.Parameter.value`
+    likewise retains its Traits type validation, while still accepting NaN
+    and infinite values for deliberate NaN-masking workflows.
 
     Examples
     --------
@@ -1050,8 +1092,6 @@ class FunctionalDataAxis(BaseDataAxis):
         )
         import sympy
 
-        from hyperspy._components.expression import _parse_substitutions
-
         # These trait needs to added dynamically to be removed when necessary
         self.add_trait("x", t.Instance(BaseDataAxis))
         if x is None:
@@ -1068,7 +1108,7 @@ class FunctionalDataAxis(BaseDataAxis):
         if "_type" in parameters:
             del parameters["_type"]
         # Compile function
-        expr = _parse_substitutions(self._expression)
+        expr = parse_expression(self._expression)
         variables = ["x"]
         expr_parameters = [
             symbol for symbol in expr.free_symbols if symbol.name not in variables
@@ -1078,20 +1118,50 @@ class FunctionalDataAxis(BaseDataAxis):
                 "The values of the following expression parameters "
                 f"must be given as keywords: {set(expr_parameters) - set(parameters)}"
             )
-        self._function = sympy.utilities.lambdify(
-            variables + expr_parameters, expr.evalf(), dummify=False
+        expr_parameters.sort(key=lambda symbol: symbol.name)
+        self._function_parameter_names = tuple(p.name for p in expr_parameters)
+        function = lambdify_ordered([sympy.Symbol("x")] + expr_parameters, expr.evalf())
+        function_signature = inspect.Signature(
+            [
+                inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                for name in ("x",) + self._function_parameter_names
+            ]
         )
+
+        def _function(*args, **kwargs):
+            """Evaluate the compiled function with user-facing argument names."""
+            bound = function_signature.bind(*args, **kwargs)
+            return function(*bound.args)
+
+        self._function = _function
+        # Deferred (function-local) import to avoid import cycles: axes.py
+        # is imported very early and _validation pulls in sympy lazily.
+        from hyperspy.misc._validation import validate_finite_real
+
         for parameter in parameters.keys():
+            # Validate every value, then keep integers and NumPy real
+            # scalars unchanged so that integer parameters keep their type
+            # through save/load round-trips (the saved dictionary reads this
+            # trait default raw). The remaining accepted numerics (Fraction,
+            # Decimal, SymPy constants) cannot be broadcast by the compiled
+            # expression, so they are converted to ``float``. Validation still
+            # closes the file-load route because create_axis dispatches here
+            # with values read from disk.
+            original = parameters[parameter]
+            validate_finite_real(original, parameter)
+            if not isinstance(original, (int, float, np.integer, np.floating)):
+                original = float(original)
+            parameters[parameter] = original
             self.add_trait(parameter, t.CFloat(parameters[parameter]))
         self.parameters_list = list(parameters.keys())
         self.update_axis()
         self.observe(self.update_axis, self.parameters_list)
 
     def update_axis(self, event=None):
-        kwargs = {}
-        for kwarg in self.parameters_list:
-            kwargs[kwarg] = getattr(self, kwarg)
-        self.axis = self._function(x=self.x.axis, **kwargs)
+        self.axis = self._function(
+            self.x.axis,
+            *[getattr(self, name) for name in self._function_parameter_names],
+        )
         # Set not valid values to np.nan
         self.axis[np.logical_not(np.isfinite(self.axis))] = np.nan
         self.size = len(self.axis)
@@ -1107,10 +1177,11 @@ class FunctionalDataAxis(BaseDataAxis):
             A list of the name of the attribute to update. If an attribute does not
             exist in either of the AxesManagers, an AttributeError will be
             raised. If None, the parameters of `expression` are updated.
+
         Returns
         -------
-        A boolean indicating whether any changes were made.
-
+        bool
+            A boolean indicating whether any changes were made.
         """
         if attributes is None:
             attributes = self.parameters_list + ["_expression", "x"]
@@ -1311,6 +1382,7 @@ class UniformDataAxis(BaseDataAxis, UnitConversion):
         Returns
         -------
         int or numpy.ndarray
+            The closest index/indices to the given value(s).
 
         Raises
         ------
@@ -1385,10 +1457,11 @@ class UniformDataAxis(BaseDataAxis, UnitConversion):
             The name of the attribute to update. If the attribute does not
             exist in either of the AxesManagers, an AttributeError will be
             raised. If `None`, `scale`, `offset` and `units` are updated.
+
         Returns
         -------
-        A boolean indicating whether any changes were made.
-
+        bool
+            A boolean indicating whether any changes were made.
         """
         if attributes is None:
             attributes = ["scale", "offset", "size"]
@@ -1462,10 +1535,12 @@ class UniformDataAxis(BaseDataAxis, UnitConversion):
             d["name"] = name
         d.update(kwargs)
         this_kwargs = self.get_axis_dictionary()
+        d["_type"] = "FunctionalDataAxis"
+        # Validate the complete conversion before mutating this axis or its traits.
+        FunctionalDataAxis(expression=expression, x=UniformDataAxis(**this_kwargs), **d)
         self.remove_trait("scale")
         self.remove_trait("offset")
         self.__class__ = FunctionalDataAxis
-        d["_type"] = "FunctionalDataAxis"
         self.__init__(expression=expression, x=UniformDataAxis(**this_kwargs), **d)
         self.axes_manager = axes_manager
 
@@ -1592,7 +1667,6 @@ class AxesManager(t.HasTraits):
     (2, 0, 1) (2, 0, 1)
     (1, 0, 1) (1, 0, 1)
     (0, 0, 1) (0, 0, 1)
-
     """
 
     _axes = t.List(BaseDataAxis)
@@ -1787,7 +1861,7 @@ class AxesManager(t.HasTraits):
             return True
 
     def remove(self, axes):
-        """Remove one or more axes"""
+        """Remove one or more axes."""
         axes = self[axes]
         if not np.iterable(axes):
             axes = (axes,)
@@ -1846,7 +1920,6 @@ class AxesManager(t.HasTraits):
         ----------
         axes_list : list of dict
             The list of axes to create.
-
         """
         # Reorder axes_list using index_in_array if it is defined
         # for all axes and the indices are not repeated.
@@ -1875,7 +1948,6 @@ class AxesManager(t.HasTraits):
         index_in_axes_manager : int
             The index of the axis in current signal to replace
             with the axis passed in argument.
-
         """
         self._axes[index_in_axes_manager] = axis
 
@@ -2168,11 +2240,10 @@ class AxesManager(t.HasTraits):
 
         Parameters
         ----------
-        axes: iterable of :class:`~hyperspy.axes.DataAxis`.
+        axes : iterable of :class:`~hyperspy.axes.DataAxis`
             The axes to copy the attributes from.
-        attributes: iterable of strings.
+        attributes : iterable of str
             The attributes to copy.
-
         """
 
         # To only trigger once even with several changes, we suppress here
@@ -2301,7 +2372,7 @@ class AxesManager(t.HasTraits):
             axis.navigate = tl.pop(0)
 
     def key_navigator(self, event):
-        """Set hotkeys for controlling the indices of the navigator plot"""
+        """Set hotkeys for controlling the indices of the navigator plot."""
 
         if self.navigation_dimension == 0:
             # No hotkeys exist that do anything in this case
@@ -2577,7 +2648,6 @@ class AxesManager(t.HasTraits):
         Returns
         -------
         aligned : bool
-
         """
         nav_iia_r = self.navigation_indices_in_array[::-1]
         sig_iia_r = self.signal_indices_in_array[::-1]

@@ -383,6 +383,17 @@ def load(
     about supported formats, format-specific parameters, and examples, see the
     :ref:`RosettaSciIO documentation <supported-formats>`.
 
+    Notes
+    -----
+    Stored models are restored separately through ``models.restore`` or
+    ``models.pop``, not by this function. Restoration denies pickled legacy
+    content by default. Their keyword-only ``trusted=True`` option executes
+    Python code stored in the file and isn't a sandbox; HyperSpy gives no
+    safety assurance about content loaded with it. There is no ``trusted``
+    parameter on ``load``. HyperSpy makes no general safety claim about opening
+    an untrusted file and doesn't bound CPU or memory use. Lazy loading isn't
+    a security boundary.
+
     Parameters
     ----------
     filenames : None, (list of) str or (list of) pathlib.Path, default None
@@ -447,10 +458,6 @@ def load(
         Supported formats:
     %s
     reader : None, str, module, optional
-        .. deprecated:: 2.4.0
-            The ``reader`` parameter is deprecated and will be removed in
-            HyperSpy v3.0. Use ``file_format`` instead.
-
         Specify the file reader to use when loading the file(s). If None
         (default), will use the file extension to infer the file type and
         appropriate reader. If str, will select the appropriate file reader
@@ -458,6 +465,10 @@ def load(
         implement the ``file_reader`` function, which returns
         a dictionary containing the data and metadata for conversion to
         a HyperSpy signal.
+
+        .. deprecated:: 2.4.0
+            The ``reader`` parameter is deprecated and will be removed in
+            HyperSpy v3.0. Use ``file_format`` instead.
     print_info : bool, optional
         For SEMPER unf- and EMD (Berkeley)-files. If True, additional
         information read during loading is printed for a quick overview.
@@ -581,7 +592,6 @@ def load(
 
     >>> s[0] # doctest: +SKIP
     <Signal1D, title: spam, dimensions: (32,32|1024)>
-
     """
 
     # Handle both file_format and reader parameters

@@ -11,9 +11,13 @@
 # All configuration values have a default; values that are commented out
 # serve to show the default.
 
+import os
 import platform
 import sys
 from datetime import datetime
+
+import numpydoc
+from packaging.version import Version
 
 import hyperspy
 
@@ -52,6 +56,7 @@ extensions = [
 
 linkcheck_ignore = [
     "https://anaconda.org",  # 403 Client Error: Forbidden for url
+    "https://conda.io",  # 403 Client Error: Forbidden for url
     r"https://docs\.conda\.io/.*",  # 429 rate limit from CI IPs
     "https://doi.org/10.1021/acs.nanolett.5b00449",  # 403 Client Error: Forbidden for url
     "https://doi.org/10.1107/S0021889899010894",  # 403 Client Error: Forbidden for url:"
@@ -66,6 +71,11 @@ linkcheck_ignore = [
 ]
 
 linkcheck_exclude_documents = []
+
+# Some hosts (aur.archlinux.org, docs.scipy.org) intermittently close the
+# connection when requests come from CI runners; retry instead of adding them
+# to linkcheck_ignore, which would also hide links that are actually broken.
+linkcheck_retries = 3
 
 # Specify a standard user agent, as Sphinx default is blocked on some sites
 user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36 Edg/108.0.1462.54"
@@ -351,6 +361,13 @@ intersphinx_mapping = {
     "traits": ("https://docs.enthought.com/traits/", None),
 }
 
+# The cards in ``intro.rst`` use the legacy ``^^^`` separator, which newer
+# versions of sphinx-design deprecate in favour of the ``card-header``
+# directive. That directive does not exist in older versions, so keep the
+# legacy syntax and silence the warning until the minimum supported
+# sphinx-design version provides it.
+suppress_warnings = ["design.card_legacy"]
+
 # Check links to API when building documentation
 nitpicky = True
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#confval-nitpick_ignore
@@ -362,6 +379,12 @@ nitpick_ignore_regex = (
     ("py:class", "hyperspy.samfire_utils.strategy.SamfireStrategy"),
     ("py:class", ".*goodness_test"),
     ("py:class", "hyperspy.roi.BasePointROI"),
+    # Internal classes not in the public API reference
+    ("py:class", "hyperspy.learn.incremental_svd.ISVD"),
+    ("py:obj", "hyperspy.learn.incremental_svd.ISVD"),
+    # MVA mixin methods — class is already ignored above
+    ("py:meth", "learn.mva.MVA.decomposition"),
+    ("py:meth", "learn.mva.MVA.undo_treatments"),
     # Add exception to API
     ("py:obj", "SignalDimensionError"),
     ("py:obj", "DataDimensionError"),
@@ -401,6 +424,7 @@ numpydoc_xref_ignore = {
     "scheduler",
     "matplotlib",
     "color",
+    "length",
     "line",
     "style",
     "hyperspy",
@@ -410,8 +434,44 @@ numpydoc_xref_ignore = {
     "prettytable",
 }
 
-# if Version(numpydoc.__version__) >= Version("1.6.0rc0"):
-#     numpydoc_validation_checks = {"all", "ES01", "EX01", "GL02", "GL03", "SA01", "SS06"}
+if Version(numpydoc.__version__) >= Version("1.6.0rc0"):
+    # Codes: https://numpydoc.readthedocs.io/en/stable/validation.html#built-in-validation-checks
+    numpydoc_validation_checks = {
+        "all",  # All but the following:
+        "ES01",  # Not all docstrings need an extend summary
+        "EX01",  # Not all docstrings need "Examples"
+        "GL01",  # Contradicts numpydoc examples
+        "GL02",
+        "GL07",
+        "GL08",  # Methods can be documented in super class
+        "PR01",  # Parameters can be documented in super class
+        "PR02",  # Properties with setters might have docstrings w/"Returns"
+        "PR04",  # Doesn't seem to work with type hints
+        "PR07",  # Not all parameters have descriptions, although they should
+        "RT01",  # Abstract classes might not have return sections
+        "SA01",  # Not all docstrings need a "See Also"
+        "SA04",  # "See Also" section does not need descriptions
+        "SS06",  # Not possible to make all summaries one line
+        "YD01",  # Not all docstrings need "Yields"
+    }
+    numpydoc_validation_exclude = {
+        # Templated docstrings
+        r"\.gui$",
+        r"\.function_nd$",
+        r"\.init_parameters$",
+        r"\.gui_navigation_sliders$",
+        r"\.signals\.\w+\.plot$",
+        r"\.signals\.Signal1D\.spikes_removal_tool$",
+        r"\.data\.(atomic_resolution_image|luminescence_signal|wave_image)$",
+        r"\.markers\.(Ellipses|Rectangles|Squares)$",
+        r"\.Model1D\.(set_signal_range|fit_component|remove)$",
+        r"\.BaseModel\.fit$",
+        # Docstrings of third-party functions, documented through our namespace
+        r"\.events\.wraps$",
+        r"\.peakfinders2D\.(blob_dog|blob_log|match_template|peak_local_max)$",
+        # Use of builtin property(), which should be replaced by a decorator
+        r"\.ComplexSignal\.(real|imag|amplitude|phase)",
+    }
 
 autoclass_content = "both"
 
@@ -441,10 +501,17 @@ sphinx_gallery_conf = {
 if platform.system() != "Windows":
     # optipng is not straightforward to install on Windows
     # don't use compression on Windows to avoid warning when building the documentation
-    sphinx_gallery_conf["compress_images"] = (
-        "images",
-        "thumbnails",
-    )  # use optipng to reduce image file size
+    from shutil import which
+
+    if which("optipng") is not None:
+        sphinx_gallery_conf["compress_images"] = (
+            "images",
+            "thumbnails",
+        )  # use optipng to reduce image file size
+
+# ``check-docs.py`` sets this to skip slow gallery execution during validation.
+if os.environ.get("HYPERSPY_FAST_CHECK"):
+    sphinx_gallery_conf["plot_gallery"] = False
 
 
 # -- Sphinx-copybutton -----------

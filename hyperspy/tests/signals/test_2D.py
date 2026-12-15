@@ -23,6 +23,7 @@ import pytest
 
 from hyperspy.decorators import lazifyTestClass
 from hyperspy.exceptions import VisibleDeprecationWarning
+from hyperspy.misc.test_utils import normalize_micro
 from hyperspy.signal import BaseSignal
 from hyperspy.signals import Signal1D, Signal2D
 
@@ -195,8 +196,8 @@ class Test2D:
         s.crop(1, 0.0, 5.0, convert_units=True)
         np.testing.assert_almost_equal(s.axes_manager[0].scale, 0.01)
         np.testing.assert_almost_equal(s.axes_manager[1].scale, 0.01)
-        assert s.axes_manager[0].units == "µm"
-        assert s.axes_manager[1].units == "µm"
+        assert normalize_micro(s.axes_manager[0].units) == "µm"
+        assert normalize_micro(s.axes_manager[1].units) == "µm"
         np.testing.assert_allclose(s.data, d[:500, :500])
 
     def test_crop_image_unit_convertion_signal2D(self):
@@ -212,8 +213,8 @@ class Test2D:
         s.crop_signal(0, 0.5, 0.0, 0.5)
         np.testing.assert_almost_equal(s.axes_manager[0].scale, 0.01)
         np.testing.assert_almost_equal(s.axes_manager[1].scale, 0.01)
-        assert s.axes_manager[0].units == "µm"
-        assert s.axes_manager[1].units == "µm"
+        assert normalize_micro(s.axes_manager[0].units) == "µm"
+        assert normalize_micro(s.axes_manager[1].units) == "µm"
         np.testing.assert_allclose(s.data, d[:50, :50])
 
         # Should convert the unit to nm
@@ -244,8 +245,8 @@ class Test2D:
         s.crop_signal(0, 5.0, 0.0, 5.0, convert_units=True)
         np.testing.assert_almost_equal(s.axes_manager[0].scale, 0.01)
         np.testing.assert_almost_equal(s.axes_manager[1].scale, 0.01)
-        assert s.axes_manager[0].units == "µm"
-        assert s.axes_manager[1].units == "µm"
+        assert normalize_micro(s.axes_manager[0].units) == "µm"
+        assert normalize_micro(s.axes_manager[1].units) == "µm"
         np.testing.assert_allclose(s.data, d[:500, :500])
 
     def test_split_axis0(self):
@@ -276,6 +277,92 @@ class Test2D:
         assert len(result) == 2
         np.testing.assert_array_almost_equal(result[0].data, self.data[:1, :10])
         np.testing.assert_array_almost_equal(result[1].data, self.data[1:3, :10])
+
+    @pytest.mark.parametrize("split_axis", ["x", "E"])
+    def test_split_uniform_axis_avoids_copy(self, split_axis):
+        s = self.signal.deepcopy()
+        axis = s.axes_manager[split_axis]
+        axis.offset = -2.5
+        axis.scale = 0.5
+        axis.units = "nm"
+        original_values = axis.axis.copy()
+        original_data = np.asarray(s.data).copy()
+        axis_index = axis.index_in_array
+        step_sizes = [2, axis.size - 2]
+
+        # Copying the full uniform axis for each part is unnecessarily expensive.
+        with mock.patch.object(
+            axis,
+            "copy",
+            side_effect=AssertionError("Uniform split must not copy the full axis"),
+        ):
+            parts = s.split(axis=split_axis, step_sizes=step_sizes)
+
+        assert len(parts) == len(step_sizes)
+        start = 0
+        for part, length in zip(parts, step_sizes):
+            stop = start + length
+            np.testing.assert_array_equal(
+                np.asarray(part.data),
+                np.take(original_data, np.arange(start, stop), axis=axis_index),
+            )
+            part_axis = part.axes_manager[split_axis]
+            assert part_axis.is_uniform
+            assert part_axis.units == axis.units
+            assert part_axis.scale == axis.scale
+            np.testing.assert_array_equal(part_axis.axis, original_values[start:stop])
+            start = stop
+
+    @pytest.mark.parametrize("axis_type", ["data", "functional"])
+    @pytest.mark.parametrize("split_axis", ["nav", "sig"])
+    def test_split_non_uniform_axis(self, axis_type, split_axis):
+        s = self.signal.deepcopy()
+        axis = (
+            s.axes_manager.navigation_axes[0]
+            if split_axis == "nav"
+            else s.axes_manager.signal_axes[0]
+        )
+        if axis_type == "data":
+            axis.convert_to_non_uniform_axis()
+            axis.axis = np.arange(axis.size, dtype=float) ** 2
+        else:
+            axis.convert_to_functional_data_axis(expression="x**2")
+        axis.name = "position"
+        axis.units = "nm"
+        original_axis = axis.axis.copy()
+        original_data = np.asarray(s.data).copy()
+        index = axis.index_in_array
+        steps = [2, axis.size - 2]
+
+        result = s.split(axis=axis, step_sizes=steps)
+
+        assert len(result) == 2
+        start = 0
+        for part, length in zip(result, steps):
+            stop = start + length
+            np.testing.assert_array_equal(
+                np.asarray(part.data),
+                np.take(original_data, np.arange(start, stop), axis=index),
+            )
+            part_axis = part.axes_manager["position"]
+            assert type(part_axis) is type(axis)
+            np.testing.assert_array_equal(part_axis.axis, original_axis[start:stop])
+            assert part_axis.name == "position"
+            assert part_axis.units == "nm"
+            start = stop
+        np.testing.assert_array_equal(axis.axis, original_axis)
+
+    def test_split_uniform_axis_with_non_uniform_other_axis(self):
+        s = self.signal.deepcopy()
+        signal_axis = s.axes_manager.signal_axes[0]
+        signal_axis.convert_to_non_uniform_axis()
+        signal_axis.axis = np.arange(signal_axis.size, dtype=float) ** 2
+        parts = s.split(axis="x", number_of_parts=5)
+        assert len(parts) == 5
+        for part in parts:
+            np.testing.assert_array_equal(
+                part.axes_manager.signal_axes[0].axis, signal_axis.axis
+            )
 
     def test_split_error(self):
         with pytest.raises(

@@ -21,33 +21,41 @@ jobs:
       matrix:
         os: [ubuntu, windows, macos]
         os_version: [latest]
-        PYTHON_VERSION: ['3.11', '3.13']
+        PYTHON_VERSION: ['3.12', '3.14']
         PIP_SELECTOR: ['[all, tests, coverage]']
         include:
-          # test oldest supported version of main dependencies on python 3.8
+          # test oldest supported version of main dependencies on python 3.11
           - os: ubuntu
             os_version: latest
-            PYTHON_VERSION: '3.10'
+            PYTHON_VERSION: '3.11'
             PIP_SELECTOR: '[all, tests, coverage]'
             OLDEST_SUPPORTED_VERSION: true
-            DEPENDENCIES: dask[array]==2023.2.1 matplotlib==3.6.0 numba==0.56.0 numpy==1.22.0 scipy==1.8.0 sympy==1.10 scikit-image==0.19.0 scikit-learn==1.6.0 numexpr==2.8.0
+            DEPENDENCIES: dask[array]==2024.12.0 matplotlib==3.6.0 numba==0.58.0 numpy==1.25.0 scipy==1.10.0 sympy==1.14 scikit-image==0.20.0 scikit-learn==1.6.0 numexpr==2.8.4
             LABEL: -oldest
           # test minimum requirement
           - os: ubuntu
             os_version: latest
-            PYTHON_VERSION: '3.14'
+            PYTHON_VERSION: '3.15.0-rc.3'
             PIP_SELECTOR: '[tests, coverage]'
             LABEL: -minimum
           - os: ubuntu
             os_version: latest
-            PYTHON_VERSION: '3.10'
+            PYTHON_VERSION: '3.12'
             PIP_SELECTOR: '[all, tests, coverage]'
           - os: ubuntu
             os_version: latest
-            PYTHON_VERSION: '3.12'
+            PYTHON_VERSION: '3.11'
+            PIP_SELECTOR: '[all, tests, coverage]'
+          - os: ubuntu
+            os_version: latest
+            PYTHON_VERSION: '3.13'
             PIP_SELECTOR: '[all, tests, coverage]'
           - os: macos
             os_version: '15-intel'
+            PYTHON_VERSION: '3.13'
+            PIP_SELECTOR: '[all, tests, coverage]'
+          - os: windows
+            os_version: 11-arm
             PYTHON_VERSION: '3.12'
             PIP_SELECTOR: '[all, tests, coverage]'
 
@@ -69,6 +77,16 @@ jobs:
         name: Install Python
         with:
           python-version: ${{ matrix.PYTHON_VERSION }}
+
+      - name: Install HDF5 development library
+        # Prebuilt wheels for release-candidate Pythons do not exist yet, so
+        # h5py has to be built from source; the wheel build needs the HDF5
+        # development headers and library that the runner image does not
+        # ship with.
+        if: ${{ matrix.PYTHON_VERSION == '3.15.0-rc.3' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libhdf5-dev
 
       - name: Get the number of CPUs
         id: cpus

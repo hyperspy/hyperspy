@@ -19,10 +19,8 @@
 import logging
 from unittest import mock
 
-import dask
 import numpy as np
 import pytest
-from packaging.version import Version
 
 import hyperspy.api as hs
 from hyperspy.decorators import lazifyTestClass
@@ -685,11 +683,7 @@ class TestAsSignal:
     def test_component_out_of_range_to_nan_old_dask_lazy(self):
         m = self.m
         m.signal = m.signal.as_lazy()
-        if Version(dask.__version__) < Version("2024.12.0"):
-            with pytest.raises(RuntimeError):
-                _ = m.as_signal()
-        else:
-            m.as_signal(out_of_range_to_nan=False)
+        m.as_signal(out_of_range_to_nan=False)
 
     def test_component_no_function_nd(self, caplog):
         from hyperspy.component import Component
@@ -715,11 +709,10 @@ class TestAsSignal:
             # out_of_range_to_nan not supported with lazy output
             _ = m.as_signal(lazy_output=True)
 
-        if Version(dask.__version__) >= Version("2024.12.0"):
-            with caplog.at_level(logging.WARNING):
-                # should warn about slow implementation
-                _ = m.as_signal(out_of_range_to_nan=False, lazy_output=True)
-            assert "don't implement the `function_nd`" in caplog.text
+        with caplog.at_level(logging.WARNING):
+            # should warn about slow implementation
+            _ = m.as_signal(out_of_range_to_nan=False, lazy_output=True)
+        assert "don't implement the `function_nd`" in caplog.text
 
     def test_value_unset(self):
         s = self.m.signal
@@ -991,3 +984,97 @@ class TestPrintModelStatistics:
 
         """Ensure that html print is giving sensible output"""
         assert "<td>centre</td>" in ModelStatistics(self.m)._repr_html_()
+
+    def test_html_print_escapes_component_name(self):
+        from hyperspy.misc.model_tools import ModelStatistics
+
+        self.m[0].name = "<b>UNTRUSTED_COMPONENT</b>"
+        html = ModelStatistics(self.m)._repr_html_()
+        assert "&lt;b&gt;UNTRUSTED_COMPONENT&lt;/b&gt;" in html
+        assert "<h4><b>UNTRUSTED_COMPONENT</b></h4>" not in html
+
+
+class TestModelLoadDictionaryRobustness:
+    # Restoring a model from a malformed dictionary must fail with a clear
+    # ValueError instead of an unhandled KeyError, TypeError, AttributeError
+    # or a delayed RecursionError.
+
+    def _dictionary(self, twinned=False):
+        s = hs.signals.Signal1D(np.arange(12.0))
+        m = s.create_model()
+        m.append(hs.model.components1D.Gaussian())
+        if twinned:
+            m.append(hs.model.components1D.Gaussian())
+            m[0].A.twin = m[1].A
+        return s, m.as_dictionary()
+
+    def _twinned_parameter(self, dic):
+        for comp in dic["components"]:
+            for parameter in comp["parameters"]:
+                if parameter["_twins"]:
+                    return parameter
+        raise AssertionError("The saved model has no twin reference")
+
+    def test_valid_twins_roundtrip(self):
+        s, dic = self._dictionary(twinned=True)
+        restored = s.create_model(dictionary=dic)
+        assert restored[0].A.twin is restored[1].A
+
+    @pytest.mark.parametrize("flags", [None, b"", 1, []])
+    def test_component_whitelist_flags_type_rejected(self, flags):
+        s, dic = self._dictionary()
+        dic["components"][0]["_whitelist"]["name"] = flags
+        with pytest.raises(ValueError, match="flag"):
+            s.create_model(dictionary=dic)
+
+    def test_component_fn_none_value_rejected(self):
+        s, dic = self._dictionary()
+        dic["components"][0]["_whitelist"]["special_fn"] = "fn"
+        dic["components"][0]["special_fn"] = None
+        with pytest.raises(ValueError, match='"fn" flag'):
+            s.create_model(dictionary=dic)
+
+    @pytest.mark.parametrize("identifier", [[], {}, np.array(["G", "Voigt"])])
+    def test_component_id_name_type_rejected(self, identifier):
+        s, dic = self._dictionary()
+        dic["components"][0]["_id_name"] = identifier
+        with pytest.raises(ValueError, match="_id_name"):
+            s.create_model(dictionary=dic)
+
+    @pytest.mark.parametrize(
+        "twins",
+        [[0], None, [[]]],
+    )
+    def test_malformed_twin_references_rejected(self, twins):
+        s, dic = self._dictionary(twinned=True)
+        parameter = self._twinned_parameter(dic)
+        parameter["_twins"] = twins
+        with pytest.raises(ValueError, match="twin"):
+            s.create_model(dictionary=dic)
+
+    def test_self_twin_reference_rejected(self):
+        s, dic = self._dictionary(twinned=True)
+        parameter = self._twinned_parameter(dic)
+        parameter["_twins"] = [parameter["self"]]
+        with pytest.raises(ValueError, match="twinned to itself"):
+            s.create_model(dictionary=dic)
+
+    def test_component_whitelist_not_a_dictionary_rejected(self):
+        s, dic = self._dictionary()
+        dic["components"][0]["_whitelist"] = None
+        with pytest.raises(ValueError, match="_whitelist"):
+            s.create_model(dictionary=dic)
+
+    def test_model_whitelist_not_a_dictionary_rejected(self):
+        s, dic = self._dictionary()
+        dic["_whitelist"] = None
+        with pytest.raises(ValueError, match="_whitelist"):
+            s.create_model(dictionary=dic)
+
+    def test_incompatible_component_flags_rejected_before_constructor(self):
+        s, dic = self._dictionary()
+        # `id,init` would pass the saved value into the constructor as a
+        # duplicate keyword; it must fail as an incompatible pair first.
+        dic["components"][0]["_whitelist"]["name"] = "id,init"
+        with pytest.raises(ValueError, match="not compatible"):
+            s.create_model(dictionary=dic)

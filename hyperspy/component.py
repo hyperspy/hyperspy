@@ -26,6 +26,7 @@ from traits.trait_numeric import Array
 
 from hyperspy.events import Event, Events
 from hyperspy.misc import utils
+from hyperspy.misc._sympy_parse import lambdify_ordered, parse_expression
 from hyperspy.misc.export_dictionary import (
     export_to_dictionary,
     load_from_dictionary,
@@ -68,7 +69,6 @@ class Parameter(t.HasTraits):
     value : float or array
         The value of the parameter for the current location. The value
         for other locations is stored in map.
-
     """
 
     __number_of_elements = 1
@@ -206,7 +206,6 @@ class Parameter(t.HasTraits):
     @twin_function_expr.setter
     def twin_function_expr(self, value):
         import sympy
-        from sympy.utilities.lambdify import lambdify
 
         if not value:
             self._twin_function = None
@@ -214,30 +213,42 @@ class Parameter(t.HasTraits):
             self._twin_function_expr = ""
             self._twin_inverse_sympy = None
             return
-        expr = sympy.sympify(value)
+        expr = parse_expression(value, allow_substitutions=False)
         if len(expr.free_symbols) > 1:
             raise ValueError("The expression must contain only one variable.")
         elif len(expr.free_symbols) == 0:
             raise ValueError("The expression must contain one variable.")
         x = tuple(expr.free_symbols)[0]
-        self._twin_function = lambdify(x, expr.evalf())
-        self._twin_function_expr = value
+        function = lambdify_ordered([x], expr.evalf())
+        inverse_sympy = self._twin_inverse_sympy
+        inverse_function = self.__twin_inverse_function
         if not self._twin_inverse_function:
             y = sympy.Symbol(x.name + "2")
             try:
-                inv = list(sympy.solveset(sympy.Eq(y, expr), x))
-                self._twin_inverse_sympy = lambdify(y, inv)
-                self.__twin_inverse_function = None
+                sol = sympy.solveset(sympy.Eq(y, expr), x)
             except BaseException:
                 # Not all may have a suitable solution.
-                self.__twin_inverse_function = None
-                self._twin_inverse_sympy = None
+                sol = None
+            inverse_function = None
+            if isinstance(sol, sympy.FiniteSet) and len(sol) <= 8:
+                inv = list(sol)
+                inverse = lambdify_ordered([y], sympy.Tuple(*inv))
+
+                def inverse_sympy(value):
+                    return list(inverse(value))
+            else:
+                inverse_sympy = None
+            if inverse_sympy is None:
                 _logger.warning(
                     f"The function {value} is not invertible. Setting the "
                     f"value of {self} will raise an AttributeError unless "
                     "you manually set ``twin_inverse_function_expr``. "
                     "Otherwise, set the value of its twin parameter instead."
                 )
+        self._twin_function = function
+        self._twin_function_expr = value
+        self._twin_inverse_sympy = inverse_sympy
+        self.__twin_inverse_function = inverse_function
 
     @property
     def twin_inverse_function_expr(self):
@@ -256,14 +267,11 @@ class Parameter(t.HasTraits):
 
     @twin_inverse_function_expr.setter
     def twin_inverse_function_expr(self, value):
-        import sympy
-        from sympy.utilities.lambdify import lambdify
-
         if not value:
             self.__twin_inverse_function = None
             self._twin_inverse_function_expr = ""
             return
-        expr = sympy.sympify(value)
+        expr = parse_expression(value, allow_substitutions=False)
         if len(expr.free_symbols) > 1:
             raise ValueError("The expression must contain only one variable.")
         elif len(expr.free_symbols) == 0:
@@ -271,7 +279,8 @@ class Parameter(t.HasTraits):
                 "The expression must contain one variable, it contains none."
             )
         x = tuple(expr.free_symbols)[0]
-        self.__twin_inverse_function = lambdify(x, expr.evalf())
+        function = lambdify_ordered([x], expr.evalf())
+        self.__twin_inverse_function = function
         self._twin_inverse_function_expr = value
 
     @property
@@ -407,7 +416,7 @@ class Parameter(t.HasTraits):
         If it is not None, the value of the current parameter is
         a function of the given Parameter. The function is by default
         the identity function, but it can be defined by
-        :attr:`twin_function_expr`
+        :attr:`twin_function_expr`.
         """
         return self.__twin
 
@@ -510,7 +519,6 @@ class Parameter(t.HasTraits):
         See Also
         --------
         fetch, assign_current_value_to_all
-
         """
         indices = self._axes_manager.indices[::-1]
         # If it is a single spectrum indices is ()
@@ -532,7 +540,6 @@ class Parameter(t.HasTraits):
         See Also
         --------
         store_current_value_in_array, assign_current_value_to_all
-
         """
         indices = self._axes_manager.indices[::-1]
         # If it is a single spectrum indices is ()
@@ -557,14 +564,13 @@ class Parameter(t.HasTraits):
 
         Parameters
         ----------
-        mask: {None, boolean numpy array}
+        mask : {None, boolean numpy array}
             Set only the indices that are not masked i.e. where
             mask is False.
 
         See Also
         --------
         store_current_value_in_array, fetch
-
         """
         if mask is None:
             mask = np.zeros(self.map.shape, dtype="bool")
@@ -615,7 +621,6 @@ class Parameter(t.HasTraits):
         ----------
         field : {'values', 'std', 'is_set'}
             Field to return as signal.
-
         """
         from hyperspy.signal import BaseSignal
 
@@ -677,12 +682,11 @@ class Parameter(t.HasTraits):
             by the Parameter `name` attributes will be used by default.
             If a file with the same name exists the name will be
             modified by appending a number to the file path.
-        save_std : bool
-            If True, also the standard deviation will be saved
-        format: str
+        format : str
             The extension of any file format supported by RosettaSciIO, default
             ``hspy``.
-
+        save_std : bool
+            If True, also the standard deviation will be saved.
         """
         if format is None:
             format = "hspy"
@@ -696,15 +700,15 @@ class Parameter(t.HasTraits):
             self.as_signal(field="std").save(path.append2pathname(filename, "_std"))
 
     def as_dictionary(self, fullcopy=True):
-        """Returns parameter as a dictionary, saving all attributes from
+        """Return parameter as a dictionary, saving all attributes from
         self._whitelist.keys() For more information see
-        py:meth:`~hyperspy.misc.export_dictionary.export_to_dictionary`
+        py:meth:`~hyperspy.misc.export_dictionary.export_to_dictionary`.
 
         Parameters
         ----------
         fullcopy : bool, optional False
             Copies of objects are stored, not references. If any found,
-            functions will be pickled and signals converted to dictionaries
+            functions will be pickled and signals converted to dictionaries.
 
         Returns
         -------
@@ -718,7 +722,6 @@ class Parameter(t.HasTraits):
               with the parameter attributes. For more information see
               :func:`~hyperspy.misc.export_dictionary.export_to_dictionary`
             * any field from _whitelist.keys()
-
         """
         dic = {"_twins": [id(t) for t in self._twins]}
         export_to_dictionary(self, self._whitelist, dic, fullcopy)
@@ -776,9 +779,9 @@ class Component(t.HasTraits):
     def __init__(
         self, parameter_name_list, linear_parameter_list=None, *args, **kwargs
     ):
-        """
-        %s
+        """Initialise the component.
 
+        %s
         """
         super().__init__(*args, **kwargs)
         self.events = Events()
@@ -946,16 +949,22 @@ class Component(t.HasTraits):
         Initialise the parameters of the component.
 
         %s
-
         """
-        if linear_parameter_list is None:
-            linear_parameter_list = []
+        # Drain once: a generator parameter_name_list must survive validation
+        # (validation iterates it) and still be iterable for parameter creation.
+        parameter_name_list = list(parameter_name_list)
+        self._linear_parameter_list = self._validate_linear_parameter_list(
+            parameter_name_list, linear_parameter_list
+        )
 
         for name in parameter_name_list:
             parameter = Parameter()
             self._parameters.append(parameter)
             parameter.name = name
-            if name in linear_parameter_list:
+            if (
+                self._linear_parameter_list is not None
+                and name in self._linear_parameter_list
+            ):
                 parameter._linear = True
             parameter._id_name = name
             setattr(self, name, parameter)
@@ -963,6 +972,50 @@ class Component(t.HasTraits):
                 parameter.grad = getattr(self, "grad_" + name)
             parameter.component = self
             self.add_trait(name, t.Instance(Parameter))
+
+    @staticmethod
+    def _validate_linear_parameter_list(parameter_name_list, linear_parameter_list):
+        """Validate the ``linear_parameter_list`` argument of ``init_parameters``.
+
+        Returns the canonical iterable to store in
+        ``self._linear_parameter_list``: the original input when it is a
+        re-iterable container (list, tuple, set, frozenset or dict, preserving
+        the round-trip type stored in the Expression whitelist), or a new
+        materialized list when the input is a non-re-iterable iterable (e.g. a
+        generator), or None when the input is None. Raises ValueError for a
+        bare string (which would iterate character by character), a
+        non-iterable, or any item that is not a string naming a parameter of
+        the component.
+        """
+        if linear_parameter_list is None:
+            return None
+        if isinstance(linear_parameter_list, str):
+            raise ValueError(
+                "linear_parameter_list must not be a string; pass a list of "
+                "parameter names instead, e.g. ['name1', 'name2']"
+            )
+        try:
+            items = list(linear_parameter_list)
+        except TypeError:
+            raise ValueError(
+                "linear_parameter_list must be an iterable of parameter names, "
+                f"got {linear_parameter_list!r}"
+            ) from None
+        parameter_names = list(parameter_name_list)
+        invalid = [
+            item
+            for item in items
+            if not isinstance(item, str) or item not in parameter_names
+        ]
+        if invalid:
+            raise ValueError(
+                "linear_parameter_list items must be strings naming parameters "
+                f"of the component {parameter_names}, got invalid items {invalid!r}"
+            )
+        if isinstance(linear_parameter_list, (list, tuple, set, frozenset, dict)):
+            return linear_parameter_list
+        # Non-re-iterable iterable: materialize once and reuse everywhere.
+        return items
 
     init_parameters.__doc__ %= COMPONENT_PARAMETERS_DOCSTRING
 
@@ -1009,10 +1062,9 @@ class Component(t.HasTraits):
         Parameters
         ----------
         p : array
-            array containing new values for the parameters in a component
+            Array containing new values for the parameters in a component.
         p_std : array, optional
-            array containing the corresponding standard deviation.
-
+            Array containing the corresponding standard deviation.
         """
         if onlyfree is True:
             parameters = self.free_parameters
@@ -1073,14 +1125,13 @@ class Component(t.HasTraits):
             parameter.fetch()
 
     def plot(self, only_free=True):
-        """Plot the value of the parameters of the model
+        """Plot the value of the parameters of the model.
 
         Parameters
         ----------
         only_free : bool
             If True, only the value of the parameters that are free will
              be plotted
-
         """
         if only_free:
             parameters = self.free_parameters
@@ -1092,7 +1143,7 @@ class Component(t.HasTraits):
             parameter.plot()
 
     def export(self, folder=None, format="hspy", save_std=False, only_free=True):
-        """Plot the value of the parameters of the model
+        """Plot the value of the parameters of the model.
 
         Parameters
         ----------
@@ -1112,7 +1163,6 @@ class Component(t.HasTraits):
         The name of the files will be determined by each the Component
         and each Parameter name attributes. Therefore, it is possible to
         customise the file names modify the name attributes.
-
         """
         if only_free:
             parameters = self.free_parameters
@@ -1168,7 +1218,7 @@ class Component(t.HasTraits):
         self, parameter_name_list=None, only_linear=False, only_nonlinear=False
     ):
         """
-        Sets parameters in a component to free.
+        Set parameters in a component to free.
 
         Parameters
         ----------
@@ -1177,9 +1227,9 @@ class Component(t.HasTraits):
             If list of strings, will set all the parameters with the same name
             as the strings in parameter_name_list to free.
         only_linear : bool
-            If True, only sets a parameter free if it is linear
+            If True, only sets a parameter free if it is linear.
         only_nonlinear : bool
-            If True, only sets a parameter free if it is nonlinear
+            If True, only sets a parameter free if it is nonlinear.
 
         Examples
         --------
@@ -1221,7 +1271,7 @@ class Component(t.HasTraits):
         self, parameter_name_list=None, only_linear=False, only_nonlinear=False
     ):
         """
-        Sets parameters in a component to not free.
+        Set parameters in a component to not free.
 
         Parameters
         ----------
@@ -1230,9 +1280,9 @@ class Component(t.HasTraits):
             If list of strings, will set all the parameters with the same name
             as the strings in parameter_name_list to not free.
         only_linear : bool
-            If True, only sets a parameter not free if it is linear
+            If True, only sets a parameter not free if it is linear.
         only_nonlinear : bool
-            If True, only sets a parameter not free if it is nonlinear
+            If True, only sets a parameter not free if it is nonlinear.
 
         Examples
         --------
@@ -1240,7 +1290,6 @@ class Component(t.HasTraits):
         >>> v1.set_parameters_not_free()
         >>> v1.set_parameters_not_free(parameter_name_list=['area','centre'])
         >>> v1.set_parameters_not_free(only_linear=True)
-
 
         See Also
         --------
@@ -1278,7 +1327,7 @@ class Component(t.HasTraits):
 
     def as_dictionary(self, fullcopy=True):
         """
-        Returns component as a dictionary. For more information on method
+        Return component as a dictionary. For more information on method
         and conventions, see
         :meth:`~hyperspy.misc.export_dictionary.export_to_dictionary`.
 
@@ -1286,11 +1335,11 @@ class Component(t.HasTraits):
         ----------
         fullcopy : bool, optional False
             Copies of objects are stored, not references. If any found,
-            functions will be pickled and signals converted to dictionaries
+            functions will be pickled and signals converted to dictionaries.
 
         Returns
         -------
-        dic : dict
+        dict
             A dictionary, containing at least the following fields:
 
             * parameters: a list of dictionaries of the parameters, one per
@@ -1298,7 +1347,6 @@ class Component(t.HasTraits):
             * _whitelist: a dictionary with keys used as references saved
               attributes, for more information, see :func:`~hyperspy.misc.export_dictionary.export_to_dictionary`.
             * any field from _whitelist.keys().
-
         """
         dic = {"parameters": [p.as_dictionary(fullcopy) for p in self.parameters]}
         dic.update(utils.get_object_package_info(self))
@@ -1372,7 +1420,7 @@ class Component(t.HasTraits):
 
     def print_current_values(self, only_free=False):
         """
-        Prints the current values of the component's parameters.
+        Print the current values of the component's parameters.
 
         Parameters
         ----------

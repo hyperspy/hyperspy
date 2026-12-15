@@ -10,30 +10,30 @@ classifiers = [
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Physics",
     "Topic :: Software Development :: Libraries",
 ]
 dependencies = [
     "cloudpickle",
-    "dask[array]>=2023.2.1",
+    "dask[array]>=2024.12.0",
     "importlib-metadata>=3.6",
     "jinja2", # improves representation of lazy signals by dask
     "matplotlib>=3.6",
     "natsort",
-    "numpy>=1.22.0",
+    "numpy>=1.25.0", # needed for ContratEditorTool
     "packaging",
     "pint>=0.10",
     "prettytable>=2.3",
     "pyyaml",
-    "rosettasciio[hdf5,image]>=0.12.0",
-    "scipy>=1.8.0",
-    "sympy>=1.10",
+    "rosettasciio[hdf5,image]>=0.16.0",
+    "scipy>=1.10.0", # for compatibility with numpy version
+    "sympy>=1.14",
     "tqdm>=4.59.0",
     "traits>=7.0.0",
 ]
@@ -80,7 +80,7 @@ license = "GPL-3.0-or-later"
 license-files = ["COPYING.txt"]
 name = "hyperspy"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 [project.optional-dependencies]
 all = [
@@ -119,7 +119,7 @@ doc = [
     "scikit-image",
     "setuptools_scm",
     "sphinx-copybutton",
-    "sphinx-design",
+    "sphinx-design>=0.8.0",  # card-header/card-footer directives used in doc/intro.rst
     "sphinx-favicon",
     "sphinx-gallery",
     "sphinx>=1.7",
@@ -135,7 +135,7 @@ gui-traitsui = [
     "hyperspy_gui_traitsui>=2.0",
 ]
 image = [
-    "scikit-image>=0.19.0",
+    "scikit-image>=0.20.0",
 ]
 ipython = [
     "IPython>7.0,!=8.0",
@@ -148,7 +148,7 @@ odr = [
     "odrpack>=0.3.1",
 ]
 speed = [
-    "numba>=0.56.0",
+    "numba>=0.58.0", # for compatibility with numpy version
     "numexpr>=2.8.0",
 ]
 tests = [
@@ -239,7 +239,7 @@ where = ["."]
 "*" = ["*.png"]
 
 [tool.setuptools_scm]
-fallback_version = "2.4.1.dev0"
+fallback_version = "2.6.1.dev0"
 
 [tool.towncrier]
 directory = "upcoming_changes/"
