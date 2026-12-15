@@ -472,14 +472,16 @@ if defaults_file_exists:
         else:
             rewrite = True
 
-if not defaults_file_exists or rewrite is True:
-    _logger.info("Writing the config file")
-    with open(defaults_file, "w") as df:
-        config.write(df)
-
 # The template already contains defaults. Apply only the options explicitly
 # present in the user's file so default modifiers cannot overwrite its preset.
 config2template(template, config2 if defaults_file_exists else config)
+
+if not defaults_file_exists or rewrite is True:
+    _logger.info("Writing the config file")
+    resolved_config = configparser.ConfigParser(allow_no_value=True)
+    template2config(template, resolved_config)
+    with open(defaults_file, "w") as df:
+        resolved_config.write(df)
 
 
 @add_gui_method(toolkey="hyperspy.Preferences")
