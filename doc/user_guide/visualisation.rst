@@ -84,8 +84,8 @@ will be deprecated in version 2.0.
    +---------------------+----------------------+---------------------------+
    | Dimension group     | Linux / Windows      | macOS                     |
    +=====================+======================+===========================+
-   | Dimensions 0–1      | ``Ctrl`` + arrows    | ``Option`` + arrows       |
-   |                     |                      | (``alt`` modifier)        |
+   | Dimensions 0–1      | ``Ctrl`` + arrows    | ``Ctrl+Option`` + arrows  |
+   |                     |                      | (``ctrl+alt`` modifier)   |
    +---------------------+----------------------+---------------------------+
    | Dimensions 2–3      | ``Shift`` + arrows   | ``Shift`` + arrows        |
    +---------------------+----------------------+---------------------------+
@@ -98,9 +98,10 @@ will be deprecated in version 2.0.
    +---------------------+----------------------+---------------------------+
 
    On macOS, ``alt`` maps to the **Option** (⌥) key and ``shift`` maps to
-   **Shift** (⇧).  ``Command`` (⌘) and ``Control`` (⌃) are deliberately
-   avoided because macOS captures ``Command+arrows`` and ``Ctrl+arrows`` for
-   Mission Control and Spaces navigation before any application sees them.
+   **Shift** (⇧).  ``Command`` (⌘) is deliberately avoided, and plain
+   ``Ctrl`` + arrows are avoided because macOS captures ``Command+arrows``
+   and ``Ctrl+arrows`` for Mission Control and Spaces navigation before any
+   application sees them.
 
    Every keyboard shortcut listed in this section is configurable via
    :ref:`HyperSpy plot preferences <configuring-hyperspy-label>`.  For example:
@@ -356,9 +357,9 @@ Model-plot keyboard shortcuts (``a``, ``w``, ``d``) are described in
     ``key_toggle_residual``            ``d``          Toggle residual (Signal - Model) line in 1D model plots
     ================================   ============   ============================================================================
 
-\* On macOS, ``modifier_dims_01`` defaults to ``alt`` and ``modifier_dims_45``
-defaults to ``alt+shift``.  The ``super`` (Command/Windows key) modifier is
-excluded from choices on macOS because the system captures
+\* On macOS, ``modifier_dims_01`` defaults to ``ctrl+alt`` and
+``modifier_dims_45`` defaults to ``alt+shift``.  The ``super`` (Command/Windows
+key) modifier is excluded from choices on macOS because the system captures
 ``Command+arrows`` for Mission Control and matplotlib backends use
 inconsistent key-event prefixes for the Command key.
 
