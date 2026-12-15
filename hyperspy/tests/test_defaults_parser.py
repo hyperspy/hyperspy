@@ -52,8 +52,21 @@ import pytest
                 "modifier_dims_45": "alt+shift",
             },
         ),
+        (
+            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl+shift\nobsolete_option = bad\n",
+            {
+                "modifier_dims_01": "ctrl+shift",
+                "modifier_dims_23": "shift",
+                "modifier_dims_45": "alt+shift",
+            },
+        ),
     ],
-    ids=["preset-only", "explicit-modifier-override", "preset-after-rewrite"],
+    ids=[
+        "preset-only",
+        "explicit-modifier-override",
+        "preset-after-rewrite",
+        "explicit-override-after-rewrite",
+    ],
 )
 def test_platform_preset_loading_precedence(tmp_path, config_text, expected_modifiers):
     config_dir = tmp_path / ".hyperspy"
@@ -80,3 +93,109 @@ def test_platform_preset_loading_precedence(tmp_path, config_text, expected_modi
         )
 
         assert json.loads(result.stdout) == expected_modifiers
+
+
+@pytest.mark.parametrize(
+    "force_rewrite", [False, True], ids=["generated", "generated-rewrite"]
+)
+def test_generated_config_allows_changing_preset(tmp_path, force_rewrite):
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    code = (
+        "import json\n"
+        "from hyperspy.defaults_parser import preferences\n"
+        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
+        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
+    )
+    subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    config_file = tmp_path / ".hyperspy" / "hyperspyrc"
+    target_preset = "standard" if sys.platform == "darwin" else "macos"
+    replacement = f"platform_shortcuts = {target_preset}"
+    if force_rewrite:
+        replacement += "\nobsolete_option = bad"
+    config_file.write_text(
+        config_file.read_text().replace("platform_shortcuts = auto", replacement)
+    )
+    expected = (
+        {
+            "modifier_dims_01": "ctrl",
+            "modifier_dims_23": "shift",
+            "modifier_dims_45": "alt",
+        }
+        if target_preset == "standard"
+        else {
+            "modifier_dims_01": "ctrl+alt",
+            "modifier_dims_23": "shift",
+            "modifier_dims_45": "alt+shift",
+        }
+    )
+
+    for _ in range(2):
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=Path(__file__).parents[2],
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+        assert json.loads(result.stdout) == expected
+
+
+def test_preferences_save_keeps_only_custom_modifier(tmp_path):
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    save_code = (
+        "from hyperspy.defaults_parser import preferences\n"
+        "preferences.Plot.platform_shortcuts = 'macos'\n"
+        "preferences.Plot.modifier_dims_01 = 'ctrl+shift'\n"
+        "preferences.save()\n"
+    )
+    subprocess.run(
+        [sys.executable, "-c", save_code],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    config_text = (tmp_path / ".hyperspy" / "hyperspyrc").read_text()
+    assert "modifier_dims_01 = ctrl+shift" in config_text
+    assert "modifier_dims_23" not in config_text
+    assert "modifier_dims_45" not in config_text
+
+    load_code = (
+        "import json\n"
+        "from hyperspy.defaults_parser import preferences\n"
+        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
+        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", load_code],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert json.loads(result.stdout) == {
+        "modifier_dims_01": "ctrl+shift",
+        "modifier_dims_23": "shift",
+        "modifier_dims_45": "alt+shift",
+    }

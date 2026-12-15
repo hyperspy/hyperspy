@@ -413,10 +413,29 @@ template["General"].logging_level = "WARNING"
 # Defaults template definition ends ######################################
 
 
-def template2config(template, config):
+def template2config(template, config, include_preset_defaults=True):
     for section, traited_class in template.items():
         config.add_section(section)
+        preset_defaults = {}
+        if section == "Plot" and not include_preset_defaults:
+            preset = traited_class.platform_shortcuts
+            if preset == "auto":
+                preset = "macos" if _IS_MACOS else "standard"
+            preset_defaults = {
+                "standard": {
+                    "modifier_dims_01": "ctrl",
+                    "modifier_dims_23": "shift",
+                    "modifier_dims_45": "alt",
+                },
+                "macos": {
+                    "modifier_dims_01": "ctrl+alt",
+                    "modifier_dims_23": "shift",
+                    "modifier_dims_45": "alt+shift",
+                },
+            }[preset]
         for key, item in traited_class.trait_get().items():
+            if key in preset_defaults and item == preset_defaults[key]:
+                continue
             config.set(section, key, str(item))
 
 
@@ -479,7 +498,7 @@ config2template(template, config2 if defaults_file_exists else config)
 if not defaults_file_exists or rewrite is True:
     _logger.info("Writing the config file")
     resolved_config = configparser.ConfigParser(allow_no_value=True)
-    template2config(template, resolved_config)
+    template2config(template, resolved_config, include_preset_defaults=False)
     with open(defaults_file, "w") as df:
         resolved_config.write(df)
 
@@ -492,7 +511,7 @@ class Preferences(t.HasTraits):
 
     def save(self):
         config = configparser.ConfigParser(allow_no_value=True)
-        template2config(template, config)
+        template2config(template, config, include_preset_defaults=False)
         config.write(open(defaults_file, "w"))
 
 
