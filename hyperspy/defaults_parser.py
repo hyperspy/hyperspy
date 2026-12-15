@@ -422,6 +422,8 @@ def template2config(template, config):
 
 def config2template(template, config):
     for section, traited_class in template.items():
+        if not config.has_section(section):
+            continue
         # Apply platform_shortcuts first so the preset sets a baseline.
         # Individual modifier_dims_* overrides are applied afterward
         # and take precedence.  Without this ordering, alphabetical
@@ -465,6 +467,7 @@ if defaults_file_exists:
                 if config.has_option(section, option):
                     config.set(section, option, config2.get(section, option))
                 else:
+                    config2.remove_option(section, option)
                     rewrite = True
         else:
             rewrite = True
@@ -474,8 +477,9 @@ if not defaults_file_exists or rewrite is True:
     with open(defaults_file, "w") as df:
         config.write(df)
 
-# Use the traited classes to cast the content of the ConfigParser
-config2template(template, config)
+# The template already contains defaults. Apply only the options explicitly
+# present in the user's file so default modifiers cannot overwrite its preset.
+config2template(template, config2 if defaults_file_exists else config)
 
 
 @add_gui_method(toolkey="hyperspy.Preferences")
