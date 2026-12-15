@@ -60,7 +60,11 @@ def test_platform_preset_loading_precedence(tmp_path, config_text, expected_modi
     result = subprocess.run(
         [sys.executable, "-c", code],
         cwd=Path(__file__).parents[2],
-        env={**os.environ, "HOME": str(tmp_path)},
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+        },
         check=True,
         capture_output=True,
         text=True,
