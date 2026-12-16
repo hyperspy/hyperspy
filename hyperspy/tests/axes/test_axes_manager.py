@@ -457,35 +457,35 @@ class TestAxesHotkeys:
 
     def test_use_macos_shortcuts(self):
         preferences.Plot.use_macos_shortcuts()
-        assert preferences.Plot.modifier_dims_01 == "ctrl+alt"
-        assert preferences.Plot.modifier_dims_23 == "shift"
-        assert preferences.Plot.modifier_dims_45 == "alt+shift"
+        assert preferences.Plot.modifier_dims_01 == "shift"
+        assert preferences.Plot.modifier_dims_23 == "alt+shift"
+        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
 
     def test_use_standard_shortcuts(self):
         preferences.Plot.use_standard_shortcuts()
-        assert preferences.Plot.modifier_dims_01 == "ctrl"
-        assert preferences.Plot.modifier_dims_23 == "shift"
+        assert preferences.Plot.modifier_dims_01 == "shift"
+        assert preferences.Plot.modifier_dims_23 == "ctrl"
         assert preferences.Plot.modifier_dims_45 == "alt"
 
     def test_shortcut_presets_are_callable_anywhere(self):
         """Presets must work regardless of the current platform."""
         preferences.Plot.use_macos_shortcuts()
-        assert preferences.Plot.modifier_dims_45 == "alt+shift"
+        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
         preferences.Plot.use_standard_shortcuts()
         assert preferences.Plot.modifier_dims_45 == "alt"
         preferences.Plot.use_macos_shortcuts()
-        assert preferences.Plot.modifier_dims_45 == "alt+shift"
+        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
 
     def test_platform_shortcuts_macos(self):
         preferences.Plot.platform_shortcuts = "macos"
-        assert preferences.Plot.modifier_dims_01 == "ctrl+alt"
-        assert preferences.Plot.modifier_dims_23 == "shift"
-        assert preferences.Plot.modifier_dims_45 == "alt+shift"
+        assert preferences.Plot.modifier_dims_01 == "shift"
+        assert preferences.Plot.modifier_dims_23 == "alt+shift"
+        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
 
     def test_platform_shortcuts_standard(self):
         preferences.Plot.platform_shortcuts = "standard"
-        assert preferences.Plot.modifier_dims_01 == "ctrl"
-        assert preferences.Plot.modifier_dims_23 == "shift"
+        assert preferences.Plot.modifier_dims_01 == "shift"
+        assert preferences.Plot.modifier_dims_23 == "ctrl"
         assert preferences.Plot.modifier_dims_45 == "alt"
 
     def test_platform_shortcuts_auto_no_op(self):
@@ -528,7 +528,7 @@ class TestAxesHotkeys:
         """
         try:
             preferences.Plot.platform_shortcuts = "macos"
-            assert preferences.Plot.modifier_dims_01 == "ctrl+alt"
+            assert preferences.Plot.modifier_dims_01 == "shift"
             preferences.Plot.trait_set(modifier_dims_01="ctrl")
             assert preferences.Plot.modifier_dims_01 == "ctrl"
         finally:

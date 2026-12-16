@@ -195,25 +195,25 @@ class PlotConfig(t.HasTraits):
     )
     # ---- Modifier Keys ----------------------------------------------------
     # Each tuple: (linux/windows default, macOS default)
-    # macOS uses ``ctrl+alt`` (Control ⌃ + Option ⌥) for dims 0–1 arrow
-    # navigation: plain ``alt`` conflicts with macOS text-navigation
-    # (⌥+arrows = word‑by‑word), plain ``ctrl`` is captured by Mission
-    # Control.  ``ctrl+alt`` is the only chord that avoids both problems.
-    # Command (⌘) is excluded from macOS modifier choices because the OS
-    # captures ⌘+arrow for Mission Control and backends produce
-    # inconsistent key‑event prefixes for it (``cmd`` vs ``ctrl``).
+    # macOS uses ``shift`` for dims 0–1 because it is the simplest chord
+    # that avoids Mission Control (``ctrl``+arrows) and text navigation
+    # (``alt``+arrows). Dims 2–3 and 4–5 use ``alt+shift`` and
+    # ``ctrl+shift`` respectively, avoiding the VoiceOver modifier
+    # (``ctrl+alt``). Command (⌘) is excluded from macOS modifier choices
+    # because the OS captures ⌘+arrow for Mission Control and backends
+    # produce inconsistent key‑event prefixes for it (``cmd`` vs ``ctrl``).
     modifier_dims_01 = t.Enum(
-        _modifier_list("ctrl", "ctrl+alt"),
+        _modifier_list("shift", "shift"),
         label="Modifier key for 1st and 2nd dimensions",
         group="Navigation",
     )
     modifier_dims_23 = t.Enum(
-        _modifier_list("shift", "shift"),
+        _modifier_list("ctrl", "alt+shift"),
         label="Modifier key for 3rd and 4th dimensions",
         group="Navigation",
     )
     modifier_dims_45 = t.Enum(
-        _modifier_list("alt", "alt+shift"),
+        _modifier_list("alt", "ctrl+shift"),
         label="Modifier key for 5th and 6th dimensions",
         group="Navigation",
     )
@@ -222,13 +222,13 @@ class PlotConfig(t.HasTraits):
     # to set each modifier individually — especially useful when the machine
     # running HyperSpy (server) differs from the keyboard (client).
     _MACOS_SHORTCUT_DEFAULTS = {
-        "modifier_dims_01": "ctrl+alt",
-        "modifier_dims_23": "shift",
-        "modifier_dims_45": "alt+shift",
+        "modifier_dims_01": "shift",
+        "modifier_dims_23": "alt+shift",
+        "modifier_dims_45": "ctrl+shift",
     }
     _STANDARD_SHORTCUT_DEFAULTS = {
-        "modifier_dims_01": "ctrl",
-        "modifier_dims_23": "shift",
+        "modifier_dims_01": "shift",
+        "modifier_dims_23": "ctrl",
         "modifier_dims_45": "alt",
     }
 
@@ -422,16 +422,8 @@ def template2config(template, config, include_preset_defaults=True):
             if preset == "auto":
                 preset = "macos" if _IS_MACOS else "standard"
             preset_defaults = {
-                "standard": {
-                    "modifier_dims_01": "ctrl",
-                    "modifier_dims_23": "shift",
-                    "modifier_dims_45": "alt",
-                },
-                "macos": {
-                    "modifier_dims_01": "ctrl+alt",
-                    "modifier_dims_23": "shift",
-                    "modifier_dims_45": "alt+shift",
-                },
+                "standard": traited_class._STANDARD_SHORTCUT_DEFAULTS,
+                "macos": traited_class._MACOS_SHORTCUT_DEFAULTS,
             }[preset]
         for key, item in traited_class.trait_get().items():
             if key in preset_defaults and item == preset_defaults[key]:

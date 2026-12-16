@@ -62,6 +62,25 @@ def test_navigation_uses_configured_direction_keys(capsys):
         preferences.Plot.trait_set(**original)
 
 
+def test_standard_default_navigation_keys(capsys):
+    original = preferences.Plot.platform_shortcuts
+    try:
+        preferences.Plot.platform_shortcuts = "standard"
+        show_keybindings(platform="standard")
+        lines = capsys.readouterr().out.splitlines()
+        assert any(
+            "shift+←/→" in line and "Navigate dimension 0" in line for line in lines
+        )
+        assert any(
+            "ctrl+←/→" in line and "Navigate dimension 2" in line for line in lines
+        )
+        assert any(
+            "alt+←/→" in line and "Navigate dimension 4" in line for line in lines
+        )
+    finally:
+        preferences.Plot.platform_shortcuts = original
+
+
 def test_contains_plot_keys(capsys):
     show_keybindings()
     captured = capsys.readouterr()
@@ -108,7 +127,7 @@ def test_platform_macos_shows_symbols(capsys):
         preferences.Plot.platform_shortcuts = "standard"
         show_keybindings(platform="macos")
         captured = capsys.readouterr()
-        # Standard preset: modifiers are ctrl/shift/alt → symbols ⌃⇧⌥
+        # Standard preset: modifiers are shift/ctrl/alt → symbols ⇧⌃⌥
         assert "\u2303" in captured.out  # ⌃
     finally:
         preferences.Plot.platform_shortcuts = old

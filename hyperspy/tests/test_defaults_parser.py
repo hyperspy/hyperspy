@@ -31,33 +31,33 @@ import pytest
         (
             "[Plot]\nplatform_shortcuts = macos\n",
             {
-                "modifier_dims_01": "ctrl+alt",
-                "modifier_dims_23": "shift",
-                "modifier_dims_45": "alt+shift",
+                "modifier_dims_01": "shift",
+                "modifier_dims_23": "alt+shift",
+                "modifier_dims_45": "ctrl+shift",
             },
         ),
         (
-            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl+shift\n",
+            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl\n",
             {
-                "modifier_dims_01": "ctrl+shift",
-                "modifier_dims_23": "shift",
-                "modifier_dims_45": "alt+shift",
+                "modifier_dims_01": "ctrl",
+                "modifier_dims_23": "alt+shift",
+                "modifier_dims_45": "ctrl+shift",
             },
         ),
         (
             "[Plot]\nplatform_shortcuts = macos\nobsolete_option = bad\n",
             {
-                "modifier_dims_01": "ctrl+alt",
-                "modifier_dims_23": "shift",
-                "modifier_dims_45": "alt+shift",
+                "modifier_dims_01": "shift",
+                "modifier_dims_23": "alt+shift",
+                "modifier_dims_45": "ctrl+shift",
             },
         ),
         (
-            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl+shift\nobsolete_option = bad\n",
+            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl\nobsolete_option = bad\n",
             {
-                "modifier_dims_01": "ctrl+shift",
-                "modifier_dims_23": "shift",
-                "modifier_dims_45": "alt+shift",
+                "modifier_dims_01": "ctrl",
+                "modifier_dims_23": "alt+shift",
+                "modifier_dims_45": "ctrl+shift",
             },
         ),
     ],
@@ -129,15 +129,15 @@ def test_generated_config_allows_changing_preset(tmp_path, force_rewrite):
     )
     expected = (
         {
-            "modifier_dims_01": "ctrl",
-            "modifier_dims_23": "shift",
+            "modifier_dims_01": "shift",
+            "modifier_dims_23": "ctrl",
             "modifier_dims_45": "alt",
         }
         if target_preset == "standard"
         else {
-            "modifier_dims_01": "ctrl+alt",
-            "modifier_dims_23": "shift",
-            "modifier_dims_45": "alt+shift",
+            "modifier_dims_01": "shift",
+            "modifier_dims_23": "alt+shift",
+            "modifier_dims_45": "ctrl+shift",
         }
     )
 
@@ -163,7 +163,7 @@ def test_preferences_save_keeps_only_custom_modifier(tmp_path):
     save_code = (
         "from hyperspy.defaults_parser import preferences\n"
         "preferences.Plot.platform_shortcuts = 'macos'\n"
-        "preferences.Plot.modifier_dims_01 = 'ctrl+shift'\n"
+        "preferences.Plot.modifier_dims_01 = 'ctrl'\n"
         "preferences.save()\n"
     )
     subprocess.run(
@@ -176,7 +176,7 @@ def test_preferences_save_keeps_only_custom_modifier(tmp_path):
     )
 
     config_text = (tmp_path / ".hyperspy" / "hyperspyrc").read_text()
-    assert "modifier_dims_01 = ctrl+shift" in config_text
+    assert "modifier_dims_01 = ctrl" in config_text
     assert "modifier_dims_23" not in config_text
     assert "modifier_dims_45" not in config_text
 
@@ -195,7 +195,43 @@ def test_preferences_save_keeps_only_custom_modifier(tmp_path):
         text=True,
     )
     assert json.loads(result.stdout) == {
-        "modifier_dims_01": "ctrl+shift",
-        "modifier_dims_23": "shift",
-        "modifier_dims_45": "alt+shift",
+        "modifier_dims_01": "ctrl",
+        "modifier_dims_23": "alt+shift",
+        "modifier_dims_45": "ctrl+shift",
     }
+
+
+def test_default_modifiers_match_platform_defaults(tmp_path):
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    code = (
+        "import json\n"
+        "from hyperspy.defaults_parser import preferences\n"
+        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
+        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    expected = (
+        {
+            "modifier_dims_01": "shift",
+            "modifier_dims_23": "alt+shift",
+            "modifier_dims_45": "ctrl+shift",
+        }
+        if sys.platform == "darwin"
+        else {
+            "modifier_dims_01": "shift",
+            "modifier_dims_23": "ctrl",
+            "modifier_dims_45": "alt",
+        }
+    )
+    assert json.loads(result.stdout) == expected

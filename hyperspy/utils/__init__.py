@@ -126,10 +126,10 @@ def show_keybindings(platform=None):
     +------------------+-----------+-----------------------------------+
     | Category         |  Shortcut | Action                            |
     +------------------+-----------+-----------------------------------+
-    | Navigation       |  ctrl+←/→ | Navigate dimension 0              |
-    | Navigation       |  ctrl+↑/↓ | Navigate dimension 1              |
-    | Navigation       | shift+←/→ | Navigate dimension 2              |
-    | Navigation       | shift+↑/↓ | Navigate dimension 3              |
+    | Navigation       | shift+←/→ | Navigate dimension 0              |
+    | Navigation       | shift+↑/↓ | Navigate dimension 1              |
+    | Navigation       |  ctrl+←/→ | Navigate dimension 2              |
+    | Navigation       |  ctrl+↑/↓ | Navigate dimension 3              |
     | Navigation       |  alt+←/→  | Navigate dimension 4              |
     | Navigation       |  alt+↑/↓  | Navigate dimension 5              |
     | Navigation       |   pageup  | Increase step multiplier          |
