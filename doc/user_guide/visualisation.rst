@@ -375,6 +375,14 @@ it to ``"macos"`` or ``"standard"`` is equivalent to calling
 ``use_standard_shortcuts()``.  The default
 ``"auto"`` picks the preset based on ``sys.platform``.
 
+To restore all keyboard shortcut preferences to their defaults without
+changing other plot preferences, call ``reset_shortcuts()``:
+
+.. code-block:: python
+
+    hs.preferences.Plot.reset_shortcuts()
+    hs.preferences.save()
+
 .. tip::
 
    .. versionadded:: 2.5

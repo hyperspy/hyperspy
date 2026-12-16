@@ -201,6 +201,74 @@ def test_preferences_save_keeps_only_custom_modifier(tmp_path):
     }
 
 
+def test_reset_shortcuts_and_save_restores_defaults(tmp_path):
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    save_code = (
+        "from hyperspy.defaults_parser import preferences\n"
+        "p = preferences.Plot\n"
+        "p.key_toggle_log = 'g'\n"
+        "p.modifier_dims_01 = 'ctrl'\n"
+        "p.cmap_signal = 'magma'\n"
+        "preferences.save()\n"
+        "p.reset_shortcuts()\n"
+        "preferences.save()\n"
+    )
+    subprocess.run(
+        [sys.executable, "-c", save_code],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    config_text = (tmp_path / ".hyperspy" / "hyperspyrc").read_text()
+    assert "platform_shortcuts = auto" in config_text
+    assert "modifier_dims_" not in config_text
+    assert "key_toggle_log = l" in config_text
+    assert "cmap_signal = magma" in config_text
+
+    code = (
+        "import json\n"
+        "from hyperspy.defaults_parser import preferences\n"
+        "names = ('platform_shortcuts', 'modifier_dims_01', 'modifier_dims_23', "
+        "'modifier_dims_45', 'key_toggle_log', 'cmap_signal')\n"
+        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    expected = (
+        {
+            "platform_shortcuts": "auto",
+            "modifier_dims_01": "shift",
+            "modifier_dims_23": "alt+shift",
+            "modifier_dims_45": "ctrl+shift",
+            "key_toggle_log": "l",
+            "cmap_signal": "magma",
+        }
+        if sys.platform == "darwin"
+        else {
+            "platform_shortcuts": "auto",
+            "modifier_dims_01": "shift",
+            "modifier_dims_23": "ctrl",
+            "modifier_dims_45": "alt",
+            "key_toggle_log": "l",
+            "cmap_signal": "magma",
+        }
+    )
+    assert json.loads(result.stdout) == expected
+
+
 def test_default_modifiers_match_platform_defaults(tmp_path):
     env = {
         **os.environ,

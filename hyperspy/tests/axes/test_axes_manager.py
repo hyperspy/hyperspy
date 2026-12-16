@@ -30,7 +30,7 @@ from hyperspy.axes import (
     _flyback_iter,
     _serpentine_iter,
 )
-from hyperspy.defaults_parser import preferences
+from hyperspy.defaults_parser import PlotConfig, preferences
 from hyperspy.misc.utils import TupleSA
 
 
@@ -466,6 +466,38 @@ class TestAxesHotkeys:
         assert preferences.Plot.modifier_dims_01 == "shift"
         assert preferences.Plot.modifier_dims_23 == "ctrl"
         assert preferences.Plot.modifier_dims_45 == "alt"
+
+    def test_reset_shortcuts_restores_defaults_only(self):
+        plot = PlotConfig()
+        preset = "macos" if sys.platform == "darwin" else "standard"
+        plot.trait_set(
+            platform_shortcuts=preset,
+            modifier_dims_01="ctrl",
+            dims_024_increase="d",
+            key_toggle_log="g",
+            key_widget_increase="=",
+            key_toggle_residual="z",
+        )
+        plot.cmap_signal = "magma"
+
+        plot.reset_shortcuts()
+
+        expected = (
+            ("shift", "alt+shift", "ctrl+shift")
+            if sys.platform == "darwin"
+            else ("shift", "ctrl", "alt")
+        )
+        assert plot.platform_shortcuts == "auto"
+        assert (
+            plot.modifier_dims_01,
+            plot.modifier_dims_23,
+            plot.modifier_dims_45,
+        ) == expected
+        assert plot.dims_024_increase == "right"
+        assert plot.key_toggle_log == "l"
+        assert plot.key_widget_increase == "+"
+        assert plot.key_toggle_residual == "d"
+        assert plot.cmap_signal == "magma"
 
     def test_shortcut_presets_are_callable_anywhere(self):
         """Presets must work regardless of the current platform."""

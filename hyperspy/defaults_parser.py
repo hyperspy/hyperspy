@@ -231,6 +231,12 @@ class PlotConfig(t.HasTraits):
         "modifier_dims_23": "ctrl",
         "modifier_dims_45": "alt",
     }
+    _SHORTCUT_GROUPS = {
+        "Navigation",
+        "Plot Interaction",
+        "Widget Resize",
+        "Model Plot",
+    }
 
     def _apply_shortcut_preset(self, preset):
         """Set *all* platform-dependent modifier traits at once."""
@@ -396,6 +402,21 @@ class PlotConfig(t.HasTraits):
         desc="Key to toggle the residual (Signal - Model) line in 1D model plots.",
         group="Model Plot",
     )
+
+    def reset_shortcuts(self):
+        """Restore keyboard shortcut preferences to their defaults.
+
+        Only shortcut preferences are reset; other plot preferences are left
+        unchanged. The platform preset is reset to ``"auto"``. Call
+        ``hs.preferences.save()`` to persist the restored defaults.
+        """
+        shortcut_traits = [
+            name
+            for name in self.editable_traits()
+            if self.trait(name).group in self._SHORTCUT_GROUPS
+        ]
+        self.reset_traits(traits=["platform_shortcuts", *shortcut_traits])
+
     pick_tolerance = t.CFloat(
         7.5, label="Pick tolerance", desc="The pick tolerance of ROIs in screen pixels."
     )
