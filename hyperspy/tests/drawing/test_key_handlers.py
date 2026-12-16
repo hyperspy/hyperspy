@@ -18,8 +18,11 @@
 import types
 from unittest import mock
 
+import matplotlib
 import numpy as np
+import pytest
 from matplotlib.backend_bases import KeyEvent
+from packaging.version import Version
 
 import hyperspy.api as hs
 from hyperspy.defaults_parser import preferences
@@ -133,6 +136,33 @@ class TestKeyHandlerPreferences:
         finally:
             preferences.Plot.key_toggle_log = original
             s._plot.close()
+
+    @pytest.mark.skipif(
+        Version(matplotlib.__version__) < Version("3.9.0"),
+        reason="Subfigures plotting requires matplotlib >= 3.9.0",
+    )
+    def test_signal1d_log_toggle_ignores_navigator_axes(self):
+        s = hs.signals.Signal1D(np.arange(7 * 13, dtype=float).reshape(7, 13))
+        original_use_subfigure = preferences.Plot.use_subfigure
+        original_key_toggle_log = preferences.Plot.key_toggle_log
+        try:
+            preferences.Plot.use_subfigure = True
+            preferences.Plot.key_toggle_log = "l"
+            s.plot()
+            navigator_ax = s._plot.navigator_plot.ax
+            signal_ax = s._plot.signal_plot.ax
+            canvas = s._plot.signal_plot.figure.canvas
+            x, y = navigator_ax.transAxes.transform((0.5, 0.5))
+
+            event = KeyEvent("key_press_event", canvas, key="l", x=x, y=y)
+            assert event.inaxes is navigator_ax
+            s._plot.key2toggle_log(event)
+            assert signal_ax.get_yscale() == "linear"
+        finally:
+            preferences.Plot.use_subfigure = original_use_subfigure
+            preferences.Plot.key_toggle_log = original_key_toggle_log
+            if s._plot is not None:
+                s._plot.close()
 
     def test_widget_on_key_press_increase_reads_preference(self):
         widget = mock.MagicMock()

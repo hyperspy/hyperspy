@@ -200,7 +200,10 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
         key_press_handler(event)
 
     def key2toggle_log(self, event):
-        if event.key == preferences.Plot.key_toggle_log:
+        if (
+            event.key == preferences.Plot.key_toggle_log
+            and event.inaxes is self.signal_plot.ax
+        ):
             ax = self.signal_plot.ax
             ax.set_yscale("log" if ax.get_yscale() == "linear" else "linear")
             self.signal_plot.render_figure()
