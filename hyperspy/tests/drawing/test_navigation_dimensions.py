@@ -209,6 +209,52 @@ def test_navigation_badge_rendered_after_dimension_selection(navigator_kind):
     Version(matplotlib.__version__) < Version("3.9.0"),
     reason="Subfigures plotting requires matplotlib >= 3.9.0",
 )
+def test_navigation_fft_shift_focus_sync_and_cleanup():
+    s = _make_named_signal(
+        hs.signals.Signal2D,
+        (3, 5, 7, 16, 16),
+        ("alpha", "beta", "gamma"),
+    )
+    try:
+        s.plot(fft_shift=True, navigation_dimensions=(0, 1))
+        plot = s._plot
+        assert plot.axes_manager is not s.axes_manager
+        assert plot._navigation_dimensions_axes_manager is s.axes_manager
+        assert plot._navigation_badge.get_text() == "←/→ alpha   ↑/↓ beta"
+
+        s.axes_manager.navigation_dimensions = (0, 2)
+        assert plot.navigation_dimensions == (0, 2)
+        assert plot._navigation_badge.get_text() == "←/→ alpha   ↑/↓ gamma"
+
+        canvas = plot.signal_plot.figure.canvas
+        ax = plot.signal_plot.ax
+        canvas.callbacks.process(
+            "key_press_event",
+            _key_event(canvas, ax, "ctrl+shift+right"),
+        )
+        assert plot.navigation_dimensions == (1, 2)
+        assert s.axes_manager.navigation_dimensions == (1, 2)
+        assert plot._navigation_badge.get_text() == "←/→ beta   ↑/↓ gamma"
+
+        for axis in plot.axes_manager.navigation_axes:
+            axis.index = 0
+        canvas.callbacks.process(
+            "key_press_event", _key_event(canvas, ax, "shift+right")
+        )
+        assert plot.axes_manager.navigation_axes[1].index == 1
+        assert plot.axes_manager.navigation_axes[0].index == 0
+
+        callback = plot._on_navigation_dimensions_changed
+        event = s.axes_manager.events.navigation_dimensions_changed
+        assert callback in event.connected
+        plot.close()
+        assert callback not in event.connected
+        assert plot._navigation_dimensions_axes_manager is None
+    finally:
+        if s._plot is not None:
+            s._plot.close()
+
+
 def test_navigation_subfigure_connects_one_key_handler():
     original_use_subfigure = preferences.Plot.use_subfigure
     s = _make_named_signal(
@@ -290,6 +336,44 @@ def test_navigation_badge_export_skips_blit_draw(tmp_path):
         draw_animated.assert_not_called()
         assert badge_plot._background is None
         assert (tmp_path / "navigation.png").stat().st_size > 0
+    finally:
+        if s._plot is not None:
+            s._plot.close()
+
+
+@pytest.mark.parametrize("navigator_kind", ["image", "line", "signal"])
+def test_navigation_badge_outside_axes(navigator_kind):
+    if navigator_kind == "image":
+        s = _make_named_signal(
+            hs.signals.Signal1D,
+            (3, 5, 13),
+            ("alpha", "beta"),
+        )
+        kwargs = {}
+    elif navigator_kind == "line":
+        s = _make_named_signal(
+            hs.signals.Signal1D,
+            (3, 5, 7, 13),
+            ("alpha", "beta", "gamma"),
+        )
+        kwargs = {"navigator": "spectrum"}
+    else:
+        s = _make_named_signal(
+            hs.signals.Signal2D,
+            (3, 5, 7, 11),
+            ("alpha", "beta"),
+        )
+        kwargs = {"navigator": None}
+    try:
+        s.plot(**kwargs)
+        badge_plot = s._plot._navigation_badge_plot
+        figure = badge_plot.get_mpl_figure()
+        figure.canvas.draw()
+        renderer = figure.canvas.get_renderer()
+        badge_bbox = s._plot._navigation_badge.get_window_extent(renderer)
+        axes_bbox = badge_plot.ax.get_window_extent(renderer)
+        assert badge_bbox.y0 >= axes_bbox.y1 - 1e-6
+        assert badge_bbox.x1 <= axes_bbox.x1 + 1e-6
     finally:
         if s._plot is not None:
             s._plot.close()

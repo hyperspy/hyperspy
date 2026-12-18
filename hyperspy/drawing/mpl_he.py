@@ -56,6 +56,7 @@ class MPL_HyperExplorer:
         self.pointer = None
         self._pointer_nav_dim = None
         self.navigation_dimensions = ()
+        self._navigation_dimensions_axes_manager = None
         self._navigation_badge = None
         self._navigation_badge_plot = None
         self._navigation_cids = []
@@ -212,9 +213,8 @@ class MPL_HyperExplorer:
             return False
 
     def plot(self, **kwargs):
-        navigation_dimensions_event = (
-            self.axes_manager.events.navigation_dimensions_changed
-        )
+        self._navigation_dimensions_axes_manager = self.axes_manager
+        navigation_dimensions_event = self._navigation_dimensions_axes_manager.events.navigation_dimensions_changed
         if (
             self._on_navigation_dimensions_changed
             not in navigation_dimensions_event.connected
@@ -332,12 +332,12 @@ class MPL_HyperExplorer:
         ax = badge_plot.ax
         self._navigation_badge_plot = badge_plot
         self._navigation_badge = ax.text(
-            0.98,
-            0.98,
+            1.0,
+            1.0,
             self._navigation_badge_text(),
             transform=ax.transAxes,
             ha="right",
-            va="top",
+            va="bottom",
             fontsize=8,
             color="black",
             bbox={
@@ -379,7 +379,10 @@ class MPL_HyperExplorer:
             self._navigation_cids.append((canvas, cid))
 
     def _on_navigation_dimensions_changed(self, obj=None):
-        dimensions = self.axes_manager.navigation_dimensions
+        axes_manager = self._navigation_dimensions_axes_manager
+        if axes_manager is None:
+            return
+        dimensions = axes_manager.navigation_dimensions
         if dimensions != self.navigation_dimensions:
             self.navigation_dimensions = dimensions
             self._update_navigation_badge()
@@ -392,7 +395,9 @@ class MPL_HyperExplorer:
             updated_dimensions is not None
             and updated_dimensions != self.navigation_dimensions
         ):
-            self.axes_manager.navigation_dimensions = updated_dimensions
+            axes_manager = self._navigation_dimensions_axes_manager
+            if axes_manager is not None:
+                axes_manager.navigation_dimensions = updated_dimensions
 
     def assign_pointer(self):
         if self.navigator_data_function is None:
@@ -429,9 +434,10 @@ class MPL_HyperExplorer:
         for canvas, cid in self._navigation_cids:
             canvas.mpl_disconnect(cid)
         self._navigation_cids.clear()
-        if self.axes_manager is not None:
+        axes_manager = self._navigation_dimensions_axes_manager
+        if axes_manager is not None:
             navigation_dimensions_event = (
-                self.axes_manager.events.navigation_dimensions_changed
+                axes_manager.events.navigation_dimensions_changed
             )
             if (
                 self._on_navigation_dimensions_changed
@@ -440,6 +446,7 @@ class MPL_HyperExplorer:
                 navigation_dimensions_event.disconnect(
                     self._on_navigation_dimensions_changed
                 )
+        self._navigation_dimensions_axes_manager = None
 
         self.events.closed.trigger(obj=self)
         for f in self.events.closed.connected:
