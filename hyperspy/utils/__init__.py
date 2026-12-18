@@ -114,41 +114,39 @@ def show_keybindings(platform=None):
         - ``"macos"`` — use macOS symbols (⌃⌘⌥⇧) and MacBook key aliases.
         - ``"standard"`` — use raw ASCII modifier names (ctrl, shift, alt).
         - ``"auto"`` — detect from ``sys.platform``.
-        - ``None`` (default) — use the current
-          ``hs.preferences.Plot.platform_shortcuts`` preference, falling
-          back to ``sys.platform`` when set to ``"auto"``.
-          Useful when the server platform differs from the client keyboard
-          (e.g. a Linux server with a macOS client).
+        - ``None`` (default) — detect from ``sys.platform``.
 
     Examples
     --------
     >>> hs.show_keybindings(platform="standard") # doctest: +SKIP
-    +------------------+-----------+-----------------------------------+
-    | Category         |  Shortcut | Action                            |
-    +------------------+-----------+-----------------------------------+
-    | Navigation       | shift+←/→ | Navigate dimension 0              |
-    | Navigation       | shift+↑/↓ | Navigate dimension 1              |
-    | Navigation       |  ctrl+←/→ | Navigate dimension 2              |
-    | Navigation       |  ctrl+↑/↓ | Navigate dimension 3              |
-    | Navigation       |  alt+←/→  | Navigate dimension 4              |
-    | Navigation       |  alt+↑/↓  | Navigate dimension 5              |
-    | Navigation       |   pageup  | Increase step multiplier          |
-    | Navigation       |  pagedown | Decrease step multiplier          |
-    | Plot Interaction |     e     | Toggle second pointer             |
-    | Plot Interaction |     h     | Launch contrast adjustment tool   |
-    | Plot Interaction |     l     | Toggle log/linear scale           |
-    | Widget Resize    |     +     | Increase widget size              |
-    | Widget Resize    |     -     | Decrease widget size              |
-    | Widget Resize    |     x     | Increase rectangle width          |
-    | Widget Resize    |     c     | Decrease rectangle width          |
-    | Widget Resize    |     y     | Increase rectangle height         |
-    | Widget Resize    |     u     | Decrease rectangle height         |
-    | Widget Resize    |   shift   | Jump-to-click on span/cursor      |
-    | Widget Resize    |   shift   | Snap to 30° during line rotation  |
-    | Model Plot       |     a     | Toggle adjust-position lines      |
-    | Model Plot       |     w     | Toggle plot-components visibility |
-    | Model Plot       |     d     | Toggle residual display           |
-    +------------------+-----------+-----------------------------------+
+    +------------------+--------------+---------------------------------------+
+    | Category         |   Shortcut   | Action                                |
+    +------------------+--------------+---------------------------------------+
+    | Navigation       |   shift+←    | Decrease focused horizontal dimension |
+    | Navigation       |   shift+→    | Increase focused horizontal dimension |
+    | Navigation       |   shift+↑    | Decrease focused vertical dimension   |
+    | Navigation       |   shift+↓    | Increase focused vertical dimension   |
+    | Navigation       | ctrl+shift+← | Select previous horizontal dimension  |
+    | Navigation       | ctrl+shift+→ | Select next horizontal dimension      |
+    | Navigation       | ctrl+shift+↑ | Select previous vertical dimension    |
+    | Navigation       | ctrl+shift+↓ | Select next vertical dimension        |
+    | Navigation       |    pageup    | Increase step multiplier              |
+    | Navigation       |   pagedown   | Decrease step multiplier              |
+    | Plot Interaction |      e       | Toggle second pointer                 |
+    | Plot Interaction |      h       | Launch contrast adjustment tool       |
+    | Plot Interaction |      l       | Toggle log/linear scale               |
+    | Widget Resize    |      +       | Increase widget size                  |
+    | Widget Resize    |      -       | Decrease widget size                  |
+    | Widget Resize    |      x       | Increase rectangle width              |
+    | Widget Resize    |      c       | Decrease rectangle width              |
+    | Widget Resize    |      y       | Increase rectangle height             |
+    | Widget Resize    |      u       | Decrease rectangle height             |
+    | Widget Resize    |    shift     | Jump-to-click on span/cursor          |
+    | Widget Resize    |    shift     | Snap to 30° during line rotation      |
+    | Model Plot       |      a       | Toggle adjust-position lines          |
+    | Model Plot       |      w       | Toggle plot-components visibility     |
+    | Model Plot       |      d       | Toggle residual display               |
+    +------------------+--------------+---------------------------------------+
 
     Notes
     -----
@@ -166,12 +164,8 @@ def show_keybindings(platform=None):
     from hyperspy.defaults_parser import preferences
     from hyperspy.misc.utils import display
 
-    # Display style: None uses the platform_shortcuts preference
-    # so that remote-client scenarios work correctly (e.g. Linux
-    # server + macOS client with platform_shortcuts="macos").
     if platform is None:
-        ps = preferences.Plot.platform_shortcuts
-        is_macos = (ps == "macos") or (ps == "auto" and sys.platform == "darwin")
+        is_macos = sys.platform == "darwin"
     elif platform == "macos":
         is_macos = True
     elif platform == "standard":
@@ -207,18 +201,15 @@ def show_keybindings(platform=None):
 
     def _display_key(raw):
         """Translate a raw config key into a platform-native display label."""
-        raw = _ARROW_SYMBOLS.get(raw.lower(), raw)
-        if not is_macos:
-            return raw
-
-        # Full-string matches first (pageup, pagedown, etc.).
-        if raw.lower() in _MACBOOK_ALIASES:
+        if is_macos and raw.lower() in _MACBOOK_ALIASES:
             return _MACBOOK_ALIASES[raw.lower()]
 
+        parts = [_ARROW_SYMBOLS.get(part.lower(), part) for part in raw.split("+")]
+        if not is_macos:
+            return "+".join(parts)
+
         # Modifier combos: "super+alt" → "⌘+⌥".
-        parts = raw.split("+")
-        translated = "+".join(_MOD_SYMBOLS.get(p, p) for p in parts)
-        return translated
+        return "+".join(_MOD_SYMBOLS.get(part, part) for part in parts)
 
     def _mod(name):
         return getattr(preferences.Plot, name)
@@ -231,20 +222,18 @@ def show_keybindings(platform=None):
     # ---- Navigation ----
     category = "Navigation"
 
-    # Dimension navigation — 6 dims × 2 directions = 12 combos,
-    # displayed as 6 rows (one per dimension, both directions)
-    mod_names = ["modifier_dims_01", "modifier_dims_23", "modifier_dims_45"]
-
-    for dim, mod_name in enumerate(mod_names):
-        for sub_dims in ("024", "135"):
-            dim_n = dim * 2 + (0 if sub_dims == "024" else 1)
-            if dim_n > 5:
-                continue
-            modifier = _display_key(_mod(mod_name))
-            decrease = _display_key(_mod(f"dims_{sub_dims}_decrease"))
-            increase = _display_key(_mod(f"dims_{sub_dims}_increase"))
-            combo = f"{modifier}+{decrease}/{increase}"
-            table.add_row([category, combo, f"Navigate dimension {dim_n}"])
+    navigation_keys = {
+        "key_navigation_left": "Decrease focused horizontal dimension",
+        "key_navigation_right": "Increase focused horizontal dimension",
+        "key_navigation_up": "Decrease focused vertical dimension",
+        "key_navigation_down": "Increase focused vertical dimension",
+        "key_navigation_dimension_left": "Select previous horizontal dimension",
+        "key_navigation_dimension_right": "Select next horizontal dimension",
+        "key_navigation_dimension_up": "Select previous vertical dimension",
+        "key_navigation_dimension_down": "Select next vertical dimension",
+    }
+    for name, action in navigation_keys.items():
+        table.add_row([category, _display_key(_mod(name)), action])
 
     # Step multiplier
     step_inc = _mod("key_step_increase")

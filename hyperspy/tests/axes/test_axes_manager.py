@@ -16,7 +16,6 @@
 # You should have received a copy of the GNU General Public License
 # along with HyperSpy. If not, see <https://www.gnu.org/licenses/#GPL>.
 
-import sys
 from unittest import mock
 
 import numpy as np
@@ -374,60 +373,180 @@ def test_setting_indices_coordinates():
 
 class TestAxesHotkeys:
     def setup_method(self, method):
-        s = hs.signals.Signal1D(np.zeros(7 * (5,)))
+        s = hs.signals.Signal1D(np.zeros((3, 4, 5, 6, 7, 8, 11)))
         self.am = s.axes_manager
+
+    def test_default_navigation_dimensions(self):
+        assert self.am.navigation_dimensions == (0, 1)
+        one_dimension = hs.signals.Signal1D(np.zeros((7, 11)))
+        assert one_dimension.axes_manager.navigation_dimensions == (0,)
+        no_dimension = hs.signals.Signal1D(np.zeros(11))
+        assert no_dimension.axes_manager.navigation_dimensions == ()
+
+    def test_navigation_dimensions_accepts_axis_forms(self):
+        navigation_axes = self.am.navigation_axes
+        for index, axis in enumerate(navigation_axes):
+            axis.name = f"axis_{index}"
+
+        self.am.navigation_dimensions = (1, 3)
+        assert self.am.navigation_dimensions == (1, 3)
+
+        self.am.navigation_dimensions = ("axis_5", "axis_2")
+        assert self.am.navigation_dimensions == (5, 2)
+
+        self.am.navigation_dimensions = (navigation_axes[4], navigation_axes[0])
+        assert self.am.navigation_dimensions == (4, 0)
+
+        self.am.navigation_dimensions = (1 + 1j, 4 + 1j)
+        assert self.am.navigation_dimensions == (1, 4)
+
+        self.am.navigation_dimensions = (np.int64(2), "axis_3")
+        assert self.am.navigation_dimensions == (2, 3)
+
+        self.am.navigation_dimensions = "axis_3"
+        assert self.am.navigation_dimensions == (3,)
+
+        self.am.navigation_dimensions = None
+        assert self.am.navigation_dimensions == (0, 1)
+
+    def test_invalid_navigation_dimensions(self):
+        with pytest.raises(ValueError):
+            self.am.navigation_dimensions = ()
+        with pytest.raises(ValueError):
+            self.am.navigation_dimensions = (0, 1, 2)
+        with pytest.raises(ValueError):
+            self.am.navigation_dimensions = ("missing_axis",)
+        with pytest.raises(ValueError):
+            self.am.navigation_dimensions = (0, 6)
+        with pytest.raises(ValueError):
+            self.am.navigation_dimensions = (self.am.signal_axes[0],)
 
     def test_hotkeys_in_six_dimensions(self):
         "Step twice increasing and once decreasing all axes"
 
-        mod01 = preferences.Plot.modifier_dims_01
-        mod23 = preferences.Plot.modifier_dims_23
-        mod45 = preferences.Plot.modifier_dims_45
+        for dimensions in ((0, 1), (2, 3), (4, 5)):
+            self.am.navigation_dimensions = dimensions
+            for _ in range(2):
+                self.am.key_navigator(
+                    fake_key_event(preferences.Plot.key_navigation_right)
+                )
+                self.am.key_navigator(
+                    fake_key_event(preferences.Plot.key_navigation_down)
+                )
+            self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_left))
+            self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_up))
 
-        dim0_decrease = mod01 + "+" + preferences.Plot.dims_024_decrease
-        dim0_increase = mod01 + "+" + preferences.Plot.dims_024_increase
-        dim1_decrease = mod01 + "+" + preferences.Plot.dims_135_decrease
-        dim1_increase = mod01 + "+" + preferences.Plot.dims_135_increase
-        dim2_decrease = mod23 + "+" + preferences.Plot.dims_024_decrease
-        dim2_increase = mod23 + "+" + preferences.Plot.dims_024_increase
-        dim3_decrease = mod23 + "+" + preferences.Plot.dims_135_decrease
-        dim3_increase = mod23 + "+" + preferences.Plot.dims_135_increase
-        dim4_decrease = mod45 + "+" + preferences.Plot.dims_024_decrease
-        dim4_increase = mod45 + "+" + preferences.Plot.dims_024_increase
-        dim5_decrease = mod45 + "+" + preferences.Plot.dims_135_decrease
-        dim5_increase = mod45 + "+" + preferences.Plot.dims_135_increase
+        assert [axis.index for axis in self.am.navigation_axes] == [1] * 6
 
-        steps = [
-            dim0_increase,
-            dim0_increase,
-            dim0_decrease,
-            dim1_increase,
-            dim1_increase,
-            dim1_decrease,
-            dim2_increase,
-            dim2_increase,
-            dim2_decrease,
-            dim3_increase,
-            dim3_increase,
-            dim3_decrease,
-            dim4_increase,
-            dim4_increase,
-            dim4_decrease,
-            dim5_increase,
-            dim5_increase,
-            dim5_decrease,
-        ]
+    def test_navigation_keys_move_focused_dimensions(self):
+        for axis in self.am.navigation_axes:
+            axis.index = 1
+        navigation_axes = self.am.navigation_axes
+        self.am.navigation_dimensions = (1, 4)
 
-        class fake_key_event:
-            "Fake event handler for plot key press"
+        self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_right))
+        assert navigation_axes[1].index == 2
+        assert navigation_axes[4].index == 1
 
-            def __init__(self, key):
-                self.key = key
+        self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_left))
+        assert navigation_axes[1].index == 1
 
-        for step in steps:
-            self.am.key_navigator(fake_key_event(step))
+        self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_down))
+        assert navigation_axes[4].index == 2
 
-        assert self.am.indices == (1, 1, 1, 1, 1, 1)
+        self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_up))
+        assert navigation_axes[4].index == 1
+
+    def test_dimension_selection_keys_cycle_and_wrap(self):
+        self.am.navigation_dimensions = (0, 1)
+
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_right)
+        )
+        assert self.am.navigation_dimensions == (1, 1)
+
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_right)
+        )
+        assert self.am.navigation_dimensions == (2, 1)
+
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_left)
+        )
+        assert self.am.navigation_dimensions == (1, 1)
+
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_down)
+        )
+        assert self.am.navigation_dimensions == (1, 2)
+
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_up)
+        )
+        assert self.am.navigation_dimensions == (1, 1)
+
+        self.am.navigation_dimensions = (5, 1)
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_right)
+        )
+        assert self.am.navigation_dimensions == (0, 1)
+
+        self.am.navigation_dimensions = (1, 5)
+        self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_down)
+        )
+        assert self.am.navigation_dimensions == (1, 0)
+
+    def test_explicit_navigation_dimensions_do_not_mutate_axes_manager(self):
+        self.am.navigation_dimensions = (0, 1)
+        updated = self.am.key_navigator(
+            fake_key_event(preferences.Plot.key_navigation_dimension_right),
+            navigation_dimensions=(1, 3),
+        )
+        assert updated == (2, 3)
+        assert self.am.navigation_dimensions == (0, 1)
+
+    def test_numpad_keys_follow_focused_dimensions(self):
+        for axis in self.am.navigation_axes:
+            axis.index = 1
+        navigation_axes = self.am.navigation_axes
+        self.am.navigation_dimensions = (2, 4)
+
+        self.am.key_navigator(fake_key_event("6"))
+        assert navigation_axes[2].index == 2
+        self.am.key_navigator(fake_key_event("4"))
+        assert navigation_axes[2].index == 1
+        self.am.key_navigator(fake_key_event("2"))
+        assert navigation_axes[4].index == 2
+        self.am.key_navigator(fake_key_event("8"))
+        assert navigation_axes[4].index == 1
+
+    def test_custom_navigation_keys(self):
+        original = {
+            name: getattr(preferences.Plot, name)
+            for name in (
+                "key_navigation_left",
+                "key_navigation_right",
+                "key_navigation_dimension_right",
+            )
+        }
+        try:
+            preferences.Plot.trait_set(
+                key_navigation_left="h",
+                key_navigation_right="l",
+                key_navigation_dimension_right="d",
+            )
+            for axis in self.am.navigation_axes:
+                axis.index = 1
+            self.am.navigation_dimensions = (1, 3)
+            self.am.key_navigator(fake_key_event("l"))
+            assert self.am.navigation_axes[1].index == 2
+            self.am.key_navigator(fake_key_event("h"))
+            assert self.am.navigation_axes[1].index == 1
+            self.am.key_navigator(fake_key_event("d"))
+            assert self.am.navigation_dimensions == (2, 3)
+        finally:
+            preferences.Plot.trait_set(**original)
 
     def test_step_increase(self):
         key = preferences.Plot.key_step_increase
@@ -449,31 +568,15 @@ class TestAxesHotkeys:
 
     def test_step_combined_with_navigation(self):
         self.am._step = 2
-        mod01 = preferences.Plot.modifier_dims_01
-        dim0_increase = mod01 + "+" + preferences.Plot.dims_024_increase
         # Step 2 means two indices per keypress
-        self.am.key_navigator(fake_key_event(dim0_increase))
+        self.am.key_navigator(fake_key_event(preferences.Plot.key_navigation_right))
         assert self.am.indices[0] == 2
-
-    def test_use_macos_shortcuts(self):
-        preferences.Plot.use_macos_shortcuts()
-        assert preferences.Plot.modifier_dims_01 == "shift"
-        assert preferences.Plot.modifier_dims_23 == "alt+shift"
-        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
-
-    def test_use_standard_shortcuts(self):
-        preferences.Plot.use_standard_shortcuts()
-        assert preferences.Plot.modifier_dims_01 == "shift"
-        assert preferences.Plot.modifier_dims_23 == "ctrl"
-        assert preferences.Plot.modifier_dims_45 == "alt"
 
     def test_reset_shortcuts_restores_defaults_only(self):
         plot = PlotConfig()
-        preset = "macos" if sys.platform == "darwin" else "standard"
         plot.trait_set(
-            platform_shortcuts=preset,
-            modifier_dims_01="ctrl",
-            dims_024_increase="d",
+            key_navigation_left="h",
+            key_navigation_dimension_left="g",
             key_toggle_log="g",
             key_widget_increase="=",
             key_toggle_residual="z",
@@ -482,89 +585,12 @@ class TestAxesHotkeys:
 
         plot.reset_shortcuts()
 
-        expected = (
-            ("shift", "alt+shift", "ctrl+shift")
-            if sys.platform == "darwin"
-            else ("shift", "ctrl", "alt")
-        )
-        assert plot.platform_shortcuts == "auto"
-        assert (
-            plot.modifier_dims_01,
-            plot.modifier_dims_23,
-            plot.modifier_dims_45,
-        ) == expected
-        assert plot.dims_024_increase == "right"
+        assert plot.key_navigation_left == "shift+left"
+        assert plot.key_navigation_dimension_left == "ctrl+shift+left"
         assert plot.key_toggle_log == "l"
         assert plot.key_widget_increase == "+"
         assert plot.key_toggle_residual == "d"
         assert plot.cmap_signal == "magma"
-
-    def test_shortcut_presets_are_callable_anywhere(self):
-        """Presets must work regardless of the current platform."""
-        preferences.Plot.use_macos_shortcuts()
-        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
-        preferences.Plot.use_standard_shortcuts()
-        assert preferences.Plot.modifier_dims_45 == "alt"
-        preferences.Plot.use_macos_shortcuts()
-        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
-
-    def test_platform_shortcuts_macos(self):
-        preferences.Plot.platform_shortcuts = "macos"
-        assert preferences.Plot.modifier_dims_01 == "shift"
-        assert preferences.Plot.modifier_dims_23 == "alt+shift"
-        assert preferences.Plot.modifier_dims_45 == "ctrl+shift"
-
-    def test_platform_shortcuts_standard(self):
-        preferences.Plot.platform_shortcuts = "standard"
-        assert preferences.Plot.modifier_dims_01 == "shift"
-        assert preferences.Plot.modifier_dims_23 == "ctrl"
-        assert preferences.Plot.modifier_dims_45 == "alt"
-
-    def test_platform_shortcuts_auto_no_op(self):
-        """'auto' must not change current modifiers."""
-        preferences.Plot.use_macos_shortcuts()
-        saved = preferences.Plot.modifier_dims_45
-        preferences.Plot.platform_shortcuts = "auto"
-        assert preferences.Plot.modifier_dims_45 == saved
-
-    def test_platform_shortcuts_warns_on_mismatch(self):
-        # Reset to a known state before starting
-        preferences.Plot.platform_shortcuts = "auto"
-        if sys.platform == "darwin":
-            # macOS → 'macos' matches (no warn), 'standard' warns
-            preferences.Plot.platform_shortcuts = "macos"  # silent
-            with pytest.warns(UserWarning, match="macOS"):
-                preferences.Plot.platform_shortcuts = "standard"
-        else:
-            # non-macOS → 'macos' warns, 'standard' matches (no warn)
-            with pytest.warns(UserWarning, match="not macOS"):
-                preferences.Plot.platform_shortcuts = "macos"
-            preferences.Plot.platform_shortcuts = "standard"  # silent
-
-    def test_platform_shortcuts_warns_non_macos(self):
-        with mock.patch("hyperspy.defaults_parser._IS_MACOS", False):
-            with pytest.warns(UserWarning, match="not macOS"):
-                preferences.Plot.platform_shortcuts = "macos"
-
-    def test_platform_shortcuts_standard_no_warn_non_macos(self):
-        with mock.patch("hyperspy.defaults_parser._IS_MACOS", False):
-            preferences.Plot.platform_shortcuts = "auto"
-            preferences.Plot.platform_shortcuts = "standard"
-        assert preferences.Plot.modifier_dims_45 == "alt"
-
-    def test_config_ordering_individual_overrides_preset(self):
-        """Individual modifier must override the preset when set afterward.
-
-        This verifies the config2template ordering fix: platform_shortcuts
-        is applied first, then individual modifier_dims_* traits override it.
-        """
-        try:
-            preferences.Plot.platform_shortcuts = "macos"
-            assert preferences.Plot.modifier_dims_01 == "shift"
-            preferences.Plot.trait_set(modifier_dims_01="ctrl")
-            assert preferences.Plot.modifier_dims_01 == "ctrl"
-        finally:
-            preferences.Plot.platform_shortcuts = "auto"
 
 
 class fake_key_event:

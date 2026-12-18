@@ -3097,7 +3097,14 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     def navigator(self, navigator):
         self.metadata.set_item("_HyperSpy.navigator", navigator)
 
-    def plot(self, navigator="auto", axes_manager=None, plot_markers=True, **kwargs):
+    def plot(
+        self,
+        navigator="auto",
+        axes_manager=None,
+        plot_markers=True,
+        navigation_dimensions=None,
+        **kwargs,
+    ):
         """%s
         %s
         %s
@@ -3118,6 +3125,12 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         if axes_manager is None:
             axes_manager = self.axes_manager
+        if navigation_dimensions is None:
+            navigation_dimensions = axes_manager.navigation_dimensions
+        else:
+            navigation_dimensions = axes_manager._normalize_navigation_dimensions(
+                navigation_dimensions
+            )
         if self.is_rgbx is True:
             if axes_manager.navigation_size < 2:
                 navigator = None
@@ -3159,6 +3172,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             )
 
         self._plot.axes_manager = axes_manager
+        self._plot.navigation_dimensions = navigation_dimensions
         self._plot.signal_data_function = partial(self._get_current_data, as_numpy=True)
 
         if self.metadata.has_item("Signal.quantity"):

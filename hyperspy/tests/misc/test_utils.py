@@ -251,8 +251,11 @@ class TestGroupedEditableTraits:
 
         grouped = grouped_editable_traits(preferences.Plot)
         nav = grouped["Navigation"]
-        assert nav[:2] == ["dims_024_decrease", "dims_024_increase"]
-        assert "modifier_dims_01" in nav
+        assert nav[:2] == [
+            "key_navigation_dimension_down",
+            "key_navigation_dimension_left",
+        ]
+        assert "key_navigation_left" in nav
         assert "key_step_increase" in nav
 
     @staticmethod

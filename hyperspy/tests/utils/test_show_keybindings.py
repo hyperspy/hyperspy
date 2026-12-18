@@ -16,8 +16,14 @@
 # You should have received a copy of the GNU General Public License
 # along with HyperSpy. If not, see <https://www.gnu.org/licenses/#GPL>.
 
+import pytest
+
 from hyperspy.defaults_parser import preferences
 from hyperspy.utils import show_keybindings
+
+
+def _has_line(text, *parts):
+    return any(all(part in line for part in parts) for line in text.splitlines())
 
 
 def test_text_output(capsys):
@@ -33,52 +39,58 @@ def test_text_output(capsys):
 def test_contains_navigation_keys(capsys):
     show_keybindings()
     captured = capsys.readouterr()
-    assert "Navigate dimension 0" in captured.out
-    assert "Navigate dimension 1" in captured.out
-    assert "Navigate dimension 2" in captured.out
+    assert "Decrease focused horizontal dimension" in captured.out
+    assert "Increase focused horizontal dimension" in captured.out
+    assert "Decrease focused vertical dimension" in captured.out
+    assert "Increase focused vertical dimension" in captured.out
+    assert "Select previous horizontal dimension" in captured.out
+    assert "Select next vertical dimension" in captured.out
 
 
-def test_navigation_uses_configured_direction_keys(capsys):
+def test_navigation_uses_configured_keys(capsys):
     names = (
-        "dims_024_increase",
-        "dims_024_decrease",
-        "dims_135_increase",
-        "dims_135_decrease",
+        "key_navigation_left",
+        "key_navigation_right",
+        "key_navigation_up",
+        "key_navigation_down",
+        "key_navigation_dimension_left",
+        "key_navigation_dimension_right",
     )
     original = {name: getattr(preferences.Plot, name) for name in names}
     try:
         preferences.Plot.trait_set(
-            dims_024_increase="j",
-            dims_024_decrease="k",
-            dims_135_increase="u",
-            dims_135_decrease="i",
+            key_navigation_left="k",
+            key_navigation_right="j",
+            key_navigation_up="i",
+            key_navigation_down="u",
+            key_navigation_dimension_left="g",
+            key_navigation_dimension_right="h",
         )
         show_keybindings(platform="standard")
         captured = capsys.readouterr()
-        modifier = preferences.Plot.modifier_dims_01
-        assert f"{modifier}+k/j" in captured.out
-        assert f"{modifier}+i/u" in captured.out
+        assert _has_line(captured.out, "k", "Decrease focused horizontal dimension")
+        assert _has_line(captured.out, "j", "Increase focused horizontal dimension")
+        assert _has_line(captured.out, "i", "Decrease focused vertical dimension")
+        assert _has_line(captured.out, "u", "Increase focused vertical dimension")
+        assert _has_line(captured.out, "g", "Select previous horizontal dimension")
+        assert _has_line(captured.out, "h", "Select next horizontal dimension")
     finally:
         preferences.Plot.trait_set(**original)
 
 
-def test_standard_default_navigation_keys(capsys):
-    original = preferences.Plot.platform_shortcuts
-    try:
-        preferences.Plot.platform_shortcuts = "standard"
-        show_keybindings(platform="standard")
-        lines = capsys.readouterr().out.splitlines()
-        assert any(
-            "shift+←/→" in line and "Navigate dimension 0" in line for line in lines
-        )
-        assert any(
-            "ctrl+←/→" in line and "Navigate dimension 2" in line for line in lines
-        )
-        assert any(
-            "alt+←/→" in line and "Navigate dimension 4" in line for line in lines
-        )
-    finally:
-        preferences.Plot.platform_shortcuts = original
+def test_default_navigation_keys(capsys):
+    show_keybindings(platform="standard")
+    captured = capsys.readouterr()
+    assert _has_line(captured.out, "shift+←", "Decrease focused horizontal dimension")
+    assert _has_line(captured.out, "shift+→", "Increase focused horizontal dimension")
+    assert _has_line(captured.out, "shift+↑", "Decrease focused vertical dimension")
+    assert _has_line(captured.out, "shift+↓", "Increase focused vertical dimension")
+    assert _has_line(
+        captured.out, "ctrl+shift+←", "Select previous horizontal dimension"
+    )
+    assert _has_line(captured.out, "ctrl+shift+→", "Select next horizontal dimension")
+    assert _has_line(captured.out, "ctrl+shift+↑", "Select previous vertical dimension")
+    assert _has_line(captured.out, "ctrl+shift+↓", "Select next vertical dimension")
 
 
 def test_contains_plot_keys(capsys):
@@ -121,42 +133,29 @@ def test_no_html_in_output(capsys):
 
 
 def test_platform_macos_shows_symbols(capsys):
-    """platform='macos' forces macOS symbols regardless of host OS."""
-    try:
-        old = preferences.Plot.platform_shortcuts
-        preferences.Plot.platform_shortcuts = "standard"
-        show_keybindings(platform="macos")
-        captured = capsys.readouterr()
-        # Standard preset: modifiers are shift/ctrl/alt → symbols ⇧⌃⌥
-        assert "\u2303" in captured.out  # ⌃
-    finally:
-        preferences.Plot.platform_shortcuts = old
+    show_keybindings(platform="macos")
+    captured = capsys.readouterr()
+    assert _has_line(captured.out, "⇧+←", "Decrease focused horizontal dimension")
+    assert _has_line(captured.out, "⌃+⇧+←", "Select previous horizontal dimension")
+    assert "fn+↑" in captured.out
 
 
 def test_platform_standard_shows_raw(capsys):
-    """platform='standard' forces raw ASCII regardless of host OS."""
-    try:
-        old = preferences.Plot.platform_shortcuts
-        preferences.Plot.platform_shortcuts = "macos"
-        show_keybindings(platform="standard")
-        captured = capsys.readouterr()
-        # No macOS symbols must appear
-        assert "\u2303" not in captured.out  # ⌃
-        assert "\u2325" not in captured.out  # ⌥
-        # MacBook aliases (fn+↑) must not appear
-        assert "fn+" not in captured.out
-    finally:
-        preferences.Plot.platform_shortcuts = old
+    show_keybindings(platform="standard")
+    captured = capsys.readouterr()
+    assert "⌃" not in captured.out
+    assert "⌥" not in captured.out
+    assert "fn+" not in captured.out
+    assert "ctrl+shift+←" in captured.out
 
 
-def test_platform_none_respects_preference(capsys):
-    """platform=None uses platform_shortcuts preference for display."""
-    try:
-        old = preferences.Plot.platform_shortcuts
-        preferences.Plot.platform_shortcuts = "macos"
-        show_keybindings()
-        captured = capsys.readouterr()
-        # macOS preference → MacBook aliases (fn+↑ for pageup)
-        assert "fn+" in captured.out
-    finally:
-        preferences.Plot.platform_shortcuts = old
+def test_platform_none_matches_auto(capsys):
+    show_keybindings()
+    expected = capsys.readouterr().out
+    show_keybindings(platform="auto")
+    assert capsys.readouterr().out == expected
+
+
+def test_invalid_platform(capsys):
+    with pytest.raises(ValueError):
+        show_keybindings(platform="invalid")

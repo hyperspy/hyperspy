@@ -1659,7 +1659,7 @@ def grouped_editable_traits(obj, ungrouped_label="General"):
     >>> "Navigation" in grouped
     True
     >>> grouped["Navigation"][:2]
-    ['dims_024_decrease', 'dims_024_increase']
+    ['key_navigation_dimension_down', 'key_navigation_dimension_left']
     """
     groups = {}
     for trait_name in obj.editable_traits():

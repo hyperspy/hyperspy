@@ -72,6 +72,13 @@ BASE_PLOT_DOCSTRING_PARAMETERS = """navigator : str, None, or :class:`~hyperspy.
         plot_markers : bool, default True
             Plot markers added using `s.add_marker(marker, permanent=True)`.
             Note, a large number of markers might lead to very slow plotting.
+        navigation_dimensions : tuple of dimension specifications, optional
+            One or two navigation dimensions controlled by the arrow keys.
+            The first is controlled by the left/right arrows and the optional
+            second by the up/down arrows. Each item can be an integer index,
+            an axis name, a complex index, or a
+            :class:`~hyperspy.axes.BaseDataAxis`. If None, the axes manager's
+            ``navigation_dimensions`` are used.
         navigator_kwds : dict
             Only for image navigator, additional keyword arguments for
             :func:`matplotlib.pyplot.imshow`.

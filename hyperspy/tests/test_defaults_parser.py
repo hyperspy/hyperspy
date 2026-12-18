@@ -25,281 +25,155 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize(
-    ("config_text", "expected_modifiers"),
-    [
-        (
-            "[Plot]\nplatform_shortcuts = macos\n",
-            {
-                "modifier_dims_01": "shift",
-                "modifier_dims_23": "alt+shift",
-                "modifier_dims_45": "ctrl+shift",
-            },
-        ),
-        (
-            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl\n",
-            {
-                "modifier_dims_01": "ctrl",
-                "modifier_dims_23": "alt+shift",
-                "modifier_dims_45": "ctrl+shift",
-            },
-        ),
-        (
-            "[Plot]\nplatform_shortcuts = macos\nobsolete_option = bad\n",
-            {
-                "modifier_dims_01": "shift",
-                "modifier_dims_23": "alt+shift",
-                "modifier_dims_45": "ctrl+shift",
-            },
-        ),
-        (
-            "[Plot]\nplatform_shortcuts = macos\nmodifier_dims_01 = ctrl\nobsolete_option = bad\n",
-            {
-                "modifier_dims_01": "ctrl",
-                "modifier_dims_23": "alt+shift",
-                "modifier_dims_45": "ctrl+shift",
-            },
-        ),
-    ],
-    ids=[
-        "preset-only",
-        "explicit-modifier-override",
-        "preset-after-rewrite",
-        "explicit-override-after-rewrite",
-    ],
-)
-def test_platform_preset_loading_precedence(tmp_path, config_text, expected_modifiers):
-    config_dir = tmp_path / ".hyperspy"
-    config_dir.mkdir()
-    (config_dir / "hyperspyrc").write_text(config_text)
-    code = (
-        "import json\n"
-        "from hyperspy.defaults_parser import preferences\n"
-        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
-        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
-    )
-    for _ in range(2):
-        result = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=Path(__file__).parents[2],
-            env={
-                **os.environ,
-                "HOME": str(tmp_path),
-                "USERPROFILE": str(tmp_path),
-            },
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-        assert json.loads(result.stdout) == expected_modifiers
-
-
-@pytest.mark.parametrize(
-    "force_rewrite", [False, True], ids=["generated", "generated-rewrite"]
-)
-def test_generated_config_allows_changing_preset(tmp_path, force_rewrite):
-    env = {
+def _environment(tmp_path):
+    return {
         **os.environ,
         "HOME": str(tmp_path),
         "USERPROFILE": str(tmp_path),
     }
+
+
+def _read_shortcuts(tmp_path, names):
     code = (
         "import json\n"
         "from hyperspy.defaults_parser import preferences\n"
-        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
+        f"names = {tuple(names)!r}\n"
         "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
     )
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, "-c", code],
         cwd=Path(__file__).parents[2],
-        env=env,
+        env=_environment(tmp_path),
         check=True,
         capture_output=True,
         text=True,
     )
+    return json.loads(result.stdout)
+
+
+def test_generated_config_allows_changing_navigation_keys(tmp_path):
+    names = (
+        "key_navigation_left",
+        "key_navigation_dimension_right",
+    )
+    assert _read_shortcuts(tmp_path, names) == {
+        "key_navigation_left": "shift+left",
+        "key_navigation_dimension_right": "ctrl+shift+right",
+    }
 
     config_file = tmp_path / ".hyperspy" / "hyperspyrc"
-    target_preset = "standard" if sys.platform == "darwin" else "macos"
-    replacement = f"platform_shortcuts = {target_preset}"
-    if force_rewrite:
-        replacement += "\nobsolete_option = bad"
+    config_text = config_file.read_text()
+    assert "key_navigation_left = shift+left" in config_text
     config_file.write_text(
-        config_file.read_text().replace("platform_shortcuts = auto", replacement)
-    )
-    expected = (
-        {
-            "modifier_dims_01": "shift",
-            "modifier_dims_23": "ctrl",
-            "modifier_dims_45": "alt",
-        }
-        if target_preset == "standard"
-        else {
-            "modifier_dims_01": "shift",
-            "modifier_dims_23": "alt+shift",
-            "modifier_dims_45": "ctrl+shift",
-        }
-    )
-
-    for _ in range(2):
-        result = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=Path(__file__).parents[2],
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
+        config_text.replace(
+            "key_navigation_left = shift+left",
+            "key_navigation_left = alt+left",
         )
+    )
 
-        assert json.loads(result.stdout) == expected
-
-
-def test_preferences_save_keeps_only_custom_modifier(tmp_path):
-    env = {
-        **os.environ,
-        "HOME": str(tmp_path),
-        "USERPROFILE": str(tmp_path),
+    expected = {
+        "key_navigation_left": "alt+left",
+        "key_navigation_dimension_right": "ctrl+shift+right",
     }
+    for _ in range(2):
+        assert _read_shortcuts(tmp_path, names) == expected
+
+
+def test_config_rewrite_preserves_navigation_changes(tmp_path):
+    names = (
+        "key_navigation_left",
+        "key_navigation_dimension_right",
+    )
+    config_dir = tmp_path / ".hyperspy"
+    config_dir.mkdir()
+    (config_dir / "hyperspyrc").write_text(
+        "[Plot]\n"
+        "key_navigation_left = alt+left\n"
+        "key_navigation_dimension_right = alt+shift+right\n"
+        "obsolete_option = bad\n"
+    )
+    expected = {
+        "key_navigation_left": "alt+left",
+        "key_navigation_dimension_right": "alt+shift+right",
+    }
+    for _ in range(2):
+        assert _read_shortcuts(tmp_path, names) == expected
+    config_text = (config_dir / "hyperspyrc").read_text()
+    assert "obsolete_option" not in config_text
+
+
+def test_preferences_save_roundtrips_navigation_keys(tmp_path):
     save_code = (
         "from hyperspy.defaults_parser import preferences\n"
-        "preferences.Plot.platform_shortcuts = 'macos'\n"
-        "preferences.Plot.modifier_dims_01 = 'ctrl'\n"
+        "preferences.Plot.key_navigation_left = 'alt+left'\n"
+        "preferences.Plot.key_navigation_dimension_down = 'alt+shift+down'\n"
         "preferences.save()\n"
     )
     subprocess.run(
         [sys.executable, "-c", save_code],
         cwd=Path(__file__).parents[2],
-        env=env,
+        env=_environment(tmp_path),
         check=True,
         capture_output=True,
         text=True,
     )
 
     config_text = (tmp_path / ".hyperspy" / "hyperspyrc").read_text()
-    assert "modifier_dims_01 = ctrl" in config_text
-    assert "modifier_dims_23" not in config_text
-    assert "modifier_dims_45" not in config_text
+    assert "key_navigation_left = alt+left" in config_text
+    assert "key_navigation_dimension_down = alt+shift+down" in config_text
 
-    load_code = (
-        "import json\n"
-        "from hyperspy.defaults_parser import preferences\n"
-        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
-        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
+    names = (
+        "key_navigation_left",
+        "key_navigation_dimension_down",
     )
-    result = subprocess.run(
-        [sys.executable, "-c", load_code],
-        cwd=Path(__file__).parents[2],
-        env=env,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert json.loads(result.stdout) == {
-        "modifier_dims_01": "ctrl",
-        "modifier_dims_23": "alt+shift",
-        "modifier_dims_45": "ctrl+shift",
+    assert _read_shortcuts(tmp_path, names) == {
+        "key_navigation_left": "alt+left",
+        "key_navigation_dimension_down": "alt+shift+down",
     }
 
 
-def test_reset_shortcuts_and_save_restores_defaults(tmp_path):
-    env = {
-        **os.environ,
-        "HOME": str(tmp_path),
-        "USERPROFILE": str(tmp_path),
-    }
+@pytest.mark.parametrize("obsolete_option", [False, True])
+def test_reset_shortcuts_and_save_restores_defaults(tmp_path, obsolete_option):
     save_code = (
         "from hyperspy.defaults_parser import preferences\n"
         "p = preferences.Plot\n"
         "p.key_toggle_log = 'g'\n"
-        "p.modifier_dims_01 = 'ctrl'\n"
+        "p.key_navigation_left = 'h'\n"
+        "p.key_navigation_dimension_left = 'g'\n"
         "p.cmap_signal = 'magma'\n"
         "preferences.save()\n"
         "p.reset_shortcuts()\n"
         "preferences.save()\n"
     )
+    if obsolete_option:
+        config_dir = tmp_path / ".hyperspy"
+        config_dir.mkdir()
+        (config_dir / "hyperspyrc").write_text("[Plot]\nobsolete_option = bad\n")
     subprocess.run(
         [sys.executable, "-c", save_code],
         cwd=Path(__file__).parents[2],
-        env=env,
+        env=_environment(tmp_path),
         check=True,
         capture_output=True,
         text=True,
     )
 
     config_text = (tmp_path / ".hyperspy" / "hyperspyrc").read_text()
-    assert "platform_shortcuts = auto" in config_text
-    assert "modifier_dims_" not in config_text
     assert "key_toggle_log = l" in config_text
+    assert "key_navigation_left = shift+left" in config_text
+    assert "key_navigation_dimension_left = ctrl+shift+left" in config_text
     assert "cmap_signal = magma" in config_text
+    assert "obsolete_option" not in config_text
 
-    code = (
-        "import json\n"
-        "from hyperspy.defaults_parser import preferences\n"
-        "names = ('platform_shortcuts', 'modifier_dims_01', 'modifier_dims_23', "
-        "'modifier_dims_45', 'key_toggle_log', 'cmap_signal')\n"
-        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
+    names = (
+        "key_toggle_log",
+        "key_navigation_left",
+        "key_navigation_dimension_left",
+        "cmap_signal",
     )
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=Path(__file__).parents[2],
-        env=env,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    expected = (
-        {
-            "platform_shortcuts": "auto",
-            "modifier_dims_01": "shift",
-            "modifier_dims_23": "alt+shift",
-            "modifier_dims_45": "ctrl+shift",
-            "key_toggle_log": "l",
-            "cmap_signal": "magma",
-        }
-        if sys.platform == "darwin"
-        else {
-            "platform_shortcuts": "auto",
-            "modifier_dims_01": "shift",
-            "modifier_dims_23": "ctrl",
-            "modifier_dims_45": "alt",
-            "key_toggle_log": "l",
-            "cmap_signal": "magma",
-        }
-    )
-    assert json.loads(result.stdout) == expected
-
-
-def test_default_modifiers_match_platform_defaults(tmp_path):
-    env = {
-        **os.environ,
-        "HOME": str(tmp_path),
-        "USERPROFILE": str(tmp_path),
+    assert _read_shortcuts(tmp_path, names) == {
+        "key_toggle_log": "l",
+        "key_navigation_left": "shift+left",
+        "key_navigation_dimension_left": "ctrl+shift+left",
+        "cmap_signal": "magma",
     }
-    code = (
-        "import json\n"
-        "from hyperspy.defaults_parser import preferences\n"
-        "names = ('modifier_dims_01', 'modifier_dims_23', 'modifier_dims_45')\n"
-        "print(json.dumps({name: getattr(preferences.Plot, name) for name in names}))\n"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=Path(__file__).parents[2],
-        env=env,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    expected = (
-        {
-            "modifier_dims_01": "shift",
-            "modifier_dims_23": "alt+shift",
-            "modifier_dims_45": "ctrl+shift",
-        }
-        if sys.platform == "darwin"
-        else {
-            "modifier_dims_01": "shift",
-            "modifier_dims_23": "ctrl",
-            "modifier_dims_45": "alt",
-        }
-    )
-    assert json.loads(result.stdout) == expected

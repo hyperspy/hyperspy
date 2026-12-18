@@ -20,8 +20,6 @@
 import configparser
 import logging
 import os
-import sys
-import warnings
 from pathlib import Path
 
 import traits.api as t
@@ -121,38 +119,6 @@ class GUIs(t.HasTraits):
     )
 
 
-_IS_MACOS = sys.platform == "darwin"
-
-# All valid modifier key combinations.  ``super`` is the Command key on macOS and
-# the Windows/Logo key on other platforms.
-_MODIFIER_OPTIONS = [
-    "ctrl",
-    "alt",
-    "shift",
-    "super",
-    "ctrl+alt",
-    "ctrl+shift",
-    "alt+shift",
-    "ctrl+alt+shift",
-    "super+alt",
-    "super+shift",
-    "ctrl+super",
-]
-
-
-def _modifier_list(*defaults):
-    """Return modifier options with the best platform default first."""
-    # Use the second item ("macOS default") on Darwin; the first otherwise.
-    default = defaults[1] if _IS_MACOS and len(defaults) > 1 else defaults[0]
-    options = [m for m in _MODIFIER_OPTIONS if m != default]
-    if _IS_MACOS:
-        # ``super`` (Command ⌘) is unusable on macOS for navigation:
-        # macOS captures ⌘+arrow for Mission Control and backends use
-        # inconsistent key-event prefixes ("cmd", "ctrl") — never "super".
-        options = [m for m in options if "super" not in m]
-    return [default] + options
-
-
 class PlotConfig(t.HasTraits):
     # Don't use t.Enum to list all possible matplotlib colormap to
     # avoid importing matplotlib and building the list of colormap
@@ -177,126 +143,60 @@ class PlotConfig(t.HasTraits):
         desc="Set the default color map for the signal plot.",
     )
     # ---- Navigation -------------------------------------------------------
-    dims_024_increase = t.Str("right", label="Navigate right", group="Navigation")
-    dims_024_decrease = t.Str(
-        "left",
-        label="Navigate left",
+    key_navigation_left = t.Str(
+        "shift+left",
+        label="Decrease active horizontal navigation dimension",
+        desc="Key to decrease the active horizontal navigation dimension index.",
         group="Navigation",
     )
-    dims_135_increase = t.Str(
-        "down",
-        label="Navigate down",
+    key_navigation_right = t.Str(
+        "shift+right",
+        label="Increase active horizontal navigation dimension",
+        desc="Key to increase the active horizontal navigation dimension index.",
         group="Navigation",
     )
-    dims_135_decrease = t.Str(
-        "up",
-        label="Navigate up",
+    key_navigation_up = t.Str(
+        "shift+up",
+        label="Decrease active vertical navigation dimension",
+        desc="Key to decrease the active vertical navigation dimension index.",
         group="Navigation",
     )
-    # ---- Modifier Keys ----------------------------------------------------
-    # Each tuple: (linux/windows default, macOS default)
-    # macOS uses ``shift`` for dims 0–1 because it is the simplest chord
-    # that avoids Mission Control (``ctrl``+arrows) and text navigation
-    # (``alt``+arrows). Dims 2–3 and 4–5 use ``alt+shift`` and
-    # ``ctrl+shift`` respectively, avoiding the VoiceOver modifier
-    # (``ctrl+alt``). Command (⌘) is excluded from macOS modifier choices
-    # because the OS captures ⌘+arrow for Mission Control and backends
-    # produce inconsistent key‑event prefixes for it (``cmd`` vs ``ctrl``).
-    modifier_dims_01 = t.Enum(
-        _modifier_list("shift", "shift"),
-        label="Modifier key for 1st and 2nd dimensions",
+    key_navigation_down = t.Str(
+        "shift+down",
+        label="Increase active vertical navigation dimension",
+        desc="Key to increase the active vertical navigation dimension index.",
         group="Navigation",
     )
-    modifier_dims_23 = t.Enum(
-        _modifier_list("ctrl", "alt+shift"),
-        label="Modifier key for 3rd and 4th dimensions",
+    key_navigation_dimension_left = t.Str(
+        "ctrl+shift+left",
+        label="Select previous horizontal navigation dimension",
+        desc="Key to select the previous horizontal arrow-key navigation dimension.",
         group="Navigation",
     )
-    modifier_dims_45 = t.Enum(
-        _modifier_list("alt", "ctrl+shift"),
-        label="Modifier key for 5th and 6th dimensions",
+    key_navigation_dimension_right = t.Str(
+        "ctrl+shift+right",
+        label="Select next horizontal navigation dimension",
+        desc="Key to select the next horizontal arrow-key navigation dimension.",
         group="Navigation",
     )
-    # --- platform shortcut presets ---
-    # Convenience methods apply these sets atomically so users don't have
-    # to set each modifier individually — especially useful when the machine
-    # running HyperSpy (server) differs from the keyboard (client).
-    _MACOS_SHORTCUT_DEFAULTS = {
-        "modifier_dims_01": "shift",
-        "modifier_dims_23": "alt+shift",
-        "modifier_dims_45": "ctrl+shift",
-    }
-    _STANDARD_SHORTCUT_DEFAULTS = {
-        "modifier_dims_01": "shift",
-        "modifier_dims_23": "ctrl",
-        "modifier_dims_45": "alt",
-    }
+    key_navigation_dimension_up = t.Str(
+        "ctrl+shift+up",
+        label="Select previous vertical navigation dimension",
+        desc="Key to select the previous vertical arrow-key navigation dimension.",
+        group="Navigation",
+    )
+    key_navigation_dimension_down = t.Str(
+        "ctrl+shift+down",
+        label="Select next vertical navigation dimension",
+        desc="Key to select the next vertical arrow-key navigation dimension.",
+        group="Navigation",
+    )
     _SHORTCUT_GROUPS = {
         "Navigation",
         "Plot Interaction",
         "Widget Resize",
         "Model Plot",
     }
-
-    def _apply_shortcut_preset(self, preset):
-        """Set *all* platform-dependent modifier traits at once."""
-        self.trait_set(True, **preset)
-
-    def use_macos_shortcuts(self):
-        """Apply macOS-friendly keyboard modifier defaults.
-
-        Useful when the HyperSpy instance runs on a non-macOS server (e.g.
-        remote Linux) but the keyboard is macOS.  Call once after import::
-
-            hs.preferences.Plot.use_macos_shortcuts()
-        """
-        self._apply_shortcut_preset(self._MACOS_SHORTCUT_DEFAULTS)
-
-    def use_standard_shortcuts(self):
-        """Apply standard (Linux/Windows) keyboard modifier defaults.
-
-        Useful when the HyperSpy instance runs on macOS but the keyboard is
-        Linux/Windows (e.g. remote desktop, X11 forwarding).  Call once
-        after import::
-
-            hs.preferences.Plot.use_standard_shortcuts()
-        """
-        self._apply_shortcut_preset(self._STANDARD_SHORTCUT_DEFAULTS)
-
-    # --- configurable platform preset ---
-    platform_shortcuts = t.Enum(
-        ["auto", "macos", "standard"],
-        default="auto",
-        label="Platform shortcut preset",
-        desc="Override platform-specific keyboard modifiers. "
-        "'auto' uses the detected platform, 'macos' and 'standard' "
-        "apply the corresponding preset regardless of platform. "
-        "Useful when the machine running HyperSpy differs from the "
-        "client machine.",
-    )
-
-    @t.observe("platform_shortcuts")
-    def _platform_shortcuts_changed(self, event):
-        new = event.new
-        if new == "auto":
-            return
-        if new == "macos":
-            self.use_macos_shortcuts()
-            if not _IS_MACOS:
-                warnings.warn(
-                    "Plot.platform_shortcuts is set to 'macos' but "
-                    "sys.platform is %r (not macOS). This is expected if "
-                    "connecting from a macOS client to a remote server." % sys.platform,
-                )
-        elif new == "standard":
-            self.use_standard_shortcuts()
-            if _IS_MACOS:
-                warnings.warn(
-                    "Plot.platform_shortcuts is set to 'standard' but "
-                    "sys.platform is %r (macOS). This is expected if "
-                    "connecting from a non-macOS client to a remote macOS "
-                    "server." % sys.platform,
-                )
 
     # ---- Plot Interaction -------------------------------------------------
     key_toggle_pointer = t.Str(
@@ -407,15 +307,15 @@ class PlotConfig(t.HasTraits):
         """Restore keyboard shortcut preferences to their defaults.
 
         Only shortcut preferences are reset; other plot preferences are left
-        unchanged. The platform preset is reset to ``"auto"``. Call
-        ``hs.preferences.save()`` to persist the restored defaults.
+        unchanged. Call ``hs.preferences.save()`` to persist the restored
+        defaults.
         """
         shortcut_traits = [
             name
             for name in self.editable_traits()
             if self.trait(name).group in self._SHORTCUT_GROUPS
         ]
-        self.reset_traits(traits=["platform_shortcuts", *shortcut_traits])
+        self.reset_traits(traits=shortcut_traits)
 
     pick_tolerance = t.CFloat(
         7.5, label="Pick tolerance", desc="The pick tolerance of ROIs in screen pixels."
@@ -434,21 +334,10 @@ template["General"].logging_level = "WARNING"
 # Defaults template definition ends ######################################
 
 
-def template2config(template, config, include_preset_defaults=True):
+def template2config(template, config):
     for section, traited_class in template.items():
         config.add_section(section)
-        preset_defaults = {}
-        if section == "Plot" and not include_preset_defaults:
-            preset = traited_class.platform_shortcuts
-            if preset == "auto":
-                preset = "macos" if _IS_MACOS else "standard"
-            preset_defaults = {
-                "standard": traited_class._STANDARD_SHORTCUT_DEFAULTS,
-                "macos": traited_class._MACOS_SHORTCUT_DEFAULTS,
-            }[preset]
         for key, item in traited_class.trait_get().items():
-            if key in preset_defaults and item == preset_defaults[key]:
-                continue
             config.set(section, key, str(item))
 
 
@@ -456,18 +345,8 @@ def config2template(template, config):
     for section, traited_class in template.items():
         if not config.has_section(section):
             continue
-        # Apply platform_shortcuts first so the preset sets a baseline.
-        # Individual modifier_dims_* overrides are applied afterward
-        # and take precedence.  Without this ordering, alphabetical
-        # iteration would apply the preset last, silently overwriting
-        # any modifier keys the user explicitly configured.
-        if config.has_option(section, "platform_shortcuts"):
-            value = config.get(section, "platform_shortcuts")
-            traited_class.trait_set(platform_shortcuts=value)
         config_dict = {}
         for name, value in config.items(section):
-            if name == "platform_shortcuts":
-                continue  # Already applied above
             if value == "True":
                 value = True
             elif value == "False":
@@ -505,13 +384,13 @@ if defaults_file_exists:
             rewrite = True
 
 # The template already contains defaults. Apply only the options explicitly
-# present in the user's file so default modifiers cannot overwrite its preset.
+# present in the user's file.
 config2template(template, config2 if defaults_file_exists else config)
 
 if not defaults_file_exists or rewrite is True:
     _logger.info("Writing the config file")
     resolved_config = configparser.ConfigParser(allow_no_value=True)
-    template2config(template, resolved_config, include_preset_defaults=False)
+    template2config(template, resolved_config)
     with open(defaults_file, "w") as df:
         resolved_config.write(df)
 
@@ -524,7 +403,7 @@ class Preferences(t.HasTraits):
 
     def save(self):
         config = configparser.ConfigParser(allow_no_value=True)
-        template2config(template, config, include_preset_defaults=False)
+        template2config(template, config)
         config.write(open(defaults_file, "w"))
 
 
