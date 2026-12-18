@@ -125,7 +125,7 @@ The same navigation keys work on all platforms.
 
 .. note::
 
-   .. versionadded:: 2.5
+   .. versionadded:: 2.7
 
    The navigation dimensions can be set programmatically with
    ``s.plot(navigation_dimensions=(1, 3))`` or
@@ -180,7 +180,7 @@ The following keyboard shortcuts are available when the 1D signal figure is in f
 Model plot shortcuts
 --------------------
 
-.. versionadded:: 2.5
+.. versionadded:: 2.7
 
 The following keys are available when a 1D model figure is in focus
 (:ref:`model plot <model.visualization>`), regardless of whether the
@@ -276,7 +276,7 @@ Model-plot keyboard shortcuts (``a``, ``w``, ``d``) are described in
 
 .. _plot_shortcut_preferences:
 
-.. versionadded:: 2.5
+.. versionadded:: 2.7
    Configurable keyboard shortcuts for pointer, contrast, log toggle,
    widget resize, jump-to-click, rotation snap, and model-plot actions.
 
@@ -314,7 +314,7 @@ Model-plot keyboard shortcuts (``a``, ``w``, ``d``) are described in
 Navigation and dimension-selection keys accept single keys or ``+``-separated
 combinations such as ``ctrl+shift+left``.
 
-.. versionadded:: 2.5
+.. versionadded:: 2.7
    ``reset_shortcuts()``
 
 To restore all keyboard shortcut preferences to their defaults without
@@ -327,7 +327,7 @@ changing other plot preferences, call ``reset_shortcuts()``:
 
 .. tip::
 
-   .. versionadded:: 2.5
+   .. versionadded:: 2.7
 
    To see all current key bindings in a readable table at any time, call
    ``hs.show_keybindings()``. This prints the active shortcuts grouped by
