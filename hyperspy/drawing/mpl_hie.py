@@ -65,13 +65,13 @@ class MPL_HyperImage_Explorer(MPL_HyperExplorer):
             if self.axes_manager.navigation_axes:
                 canvas = self.signal_plot.figure.canvas
                 cid = canvas.mpl_connect(
-                    "key_press_event", self.axes_manager.key_navigator
+                    "key_press_event", self._on_navigation_key_press
                 )
                 self._mpl_cids.append((canvas, cid))
             if self.navigator_plot is not None:
                 canvas = self.navigator_plot.figure.canvas
                 cid = canvas.mpl_connect(
-                    "key_press_event", self.axes_manager.key_navigator
+                    "key_press_event", self._on_navigation_key_press
                 )
                 self._mpl_cids.append((canvas, cid))
 

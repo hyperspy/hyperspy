@@ -154,7 +154,7 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
                         self.signal_plot.figure.canvas,
                         self.signal_plot.figure.canvas.mpl_connect(
                             "key_press_event",
-                            self.axes_manager.key_navigator,
+                            self._on_navigation_key_press,
                         ),
                     )
                 )
@@ -182,7 +182,7 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
                         self.navigator_plot.figure.canvas,
                         self.navigator_plot.figure.canvas.mpl_connect(
                             "key_press_event",
-                            self.axes_manager.key_navigator,
+                            self._on_navigation_key_press,
                         ),
                     )
                 )
