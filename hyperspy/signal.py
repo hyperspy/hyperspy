@@ -3103,6 +3103,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
         axes_manager=None,
         plot_markers=True,
         navigation_dimensions=None,
+        show_navigation_badge=True,
         **kwargs,
     ):
         """%s
@@ -3169,6 +3170,7 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         self._plot.axes_manager = axes_manager
         self._plot.navigation_dimensions = navigation_dimensions
+        self._plot.show_navigation_badge = show_navigation_badge
         self._plot.signal_data_function = partial(self._get_current_data, as_numpy=True)
 
         if self.metadata.has_item("Signal.quantity"):

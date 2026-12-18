@@ -82,7 +82,9 @@ The focused dimensions are shown in a compact badge at the upper-right
 corner of the figure canvas, outside the data area, using the axis names.
 For example,
 ``←/→ y   ↑/↓ energy``. If an axis has no name, its dimension index is shown;
-duplicate names are disambiguated with the index.
+duplicate names are disambiguated with the index. To hide the badge, pass
+``show_navigation_badge=False`` to :meth:`~.api.signals.BaseSignal.plot`;
+arrow-key navigation and dimension selection continue to work.
 
 To change which dimensions the arrow keys control, use the arrow keys with
 ``Ctrl+Shift``:

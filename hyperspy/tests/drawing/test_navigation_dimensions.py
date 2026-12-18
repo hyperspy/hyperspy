@@ -380,6 +380,40 @@ def test_navigation_badge_outside_axes(navigator_kind):
             s._plot.close()
 
 
+def test_plot_hide_navigation_badge():
+    s = _make_named_signal(
+        hs.signals.Signal1D,
+        (3, 5, 7, 13),
+        ("alpha", "beta", "gamma"),
+    )
+    try:
+        s.plot(navigation_dimensions=(0, 1), show_navigation_badge=False)
+        assert s._plot._navigation_badge is None
+        assert s._plot._navigation_badge_plot is None
+        assert s._plot.navigation_dimensions == (0, 1)
+
+        for axis in s.axes_manager.navigation_axes:
+            axis.index = 0
+        canvas = s._plot.signal_plot.figure.canvas
+        ax = s._plot.signal_plot.ax
+        canvas.callbacks.process(
+            "key_press_event", _key_event(canvas, ax, "shift+right")
+        )
+        assert s.axes_manager.navigation_axes[0].index == 1
+        canvas.callbacks.process(
+            "key_press_event", _key_event(canvas, ax, "ctrl+shift+right")
+        )
+        assert s._plot.navigation_dimensions == (1, 2)
+        assert s._plot._navigation_badge is None
+
+        s._plot.close()
+        s.plot()
+        assert s._plot._navigation_badge is not None
+    finally:
+        if s._plot is not None:
+            s._plot.close()
+
+
 def test_navigation_badge_fallback_names():
     s = hs.signals.Signal1D(np.zeros((5, 7, 13)))
     try:

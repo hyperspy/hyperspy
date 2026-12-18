@@ -81,6 +81,11 @@ BASE_PLOT_DOCSTRING_PARAMETERS = """navigator : str, None, or :class:`~hyperspy.
             :class:`~hyperspy.axes.BaseDataAxis`. The selection is stored on
             the axes manager. If None, the axes manager's current
             ``navigation_dimensions`` are used.
+        show_navigation_badge : bool, default True
+            If True, display a badge at the upper-right corner of the figure
+            canvas showing the active navigation dimensions and arrow-key
+            mapping. Set to False to hide the badge without disabling
+            navigation.
         navigator_kwds : dict
             Only for image navigator, additional keyword arguments for
             :func:`matplotlib.pyplot.imshow`.

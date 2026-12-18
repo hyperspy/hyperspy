@@ -56,6 +56,7 @@ class MPL_HyperExplorer:
         self.pointer = None
         self._pointer_nav_dim = None
         self.navigation_dimensions = ()
+        self.show_navigation_badge = True
         self._navigation_dimensions_axes_manager = None
         self._navigation_badge = None
         self._navigation_badge_plot = None
@@ -315,7 +316,7 @@ class MPL_HyperExplorer:
         return "   ".join(labels)
 
     def _create_navigation_badge(self):
-        if not self.navigation_dimensions:
+        if not self.show_navigation_badge or not self.navigation_dimensions:
             return
         if (
             self.navigator_plot is not None
