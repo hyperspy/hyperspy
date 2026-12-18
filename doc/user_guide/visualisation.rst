@@ -69,116 +69,54 @@ in ``s.axes_manager.indices`` or as calibrated coordinates in
 An extra cursor can be added by pressing the ``e`` key. Pressing ``e`` once
 more will disable the extra cursor:
 
-In matplotlib, left and right arrow keys are by default set to navigate the
-"zoom" history. HyperSpy therefore uses modifier keys for dimension
-navigation. The defaults depend on your platform and are shown below.
+In matplotlib, the left and right arrow keys are assigned to zoom history by
+default. HyperSpy therefore uses ``Shift`` with the arrow keys to navigate
+dimensions:
 
-.. _shortcuts_platform_note:
+- ``Shift+←`` / ``Shift+→`` decrease/increase the focused horizontal
+  navigation dimension.
+- ``Shift+↑`` / ``Shift+↓`` decrease/increase the focused vertical navigation
+  dimension.
 
-.. note::
+The focused dimensions are shown in a compact badge on the navigator plot,
+using the axis names. For example, ``←/→ y   ↑/↓ energy``. If an axis has no
+name, its dimension index is shown; duplicate names are disambiguated with
+the index.
 
-   **Platform-specific defaults.** HyperSpy detects your operating system and
-   sets sensible default modifier keys:
+To change which dimensions the arrow keys control, use the arrow keys with
+``Ctrl+Shift``:
 
-   +---------------------+----------------------+---------------------------+
-   | Dimension group     | Linux / Windows      | macOS                     |
-   +=====================+======================+===========================+
-   | Dimensions 0–1      | ``Shift`` + arrows   | ``Shift`` + arrows        |
-   +---------------------+----------------------+---------------------------+
-   | Dimensions 2–3      | ``Ctrl`` + arrows    | ``Option+Shift`` + arrows |
-   |                     |                      | (``alt+shift`` modifier)  |
-   +---------------------+----------------------+---------------------------+
-   | Dimensions 4–5      | ``Alt`` + arrows     | ``Ctrl+Shift`` + arrows   |
-   |                     |                      | (``ctrl+shift`` modifier) |
-   +---------------------+----------------------+---------------------------+
-   | Step multiplier     | ``PageUp`` /         | ``fn+up`` / ``fn+down``   |
-   |                     | ``PageDown``         | (generates PageUp/Down    |
-   |                     |                      | on the backend)           |
-   +---------------------+----------------------+---------------------------+
+- ``Ctrl+Shift+←`` / ``Ctrl+Shift+→`` select the previous/next navigation
+  dimension for the horizontal arrow pair.
+- ``Ctrl+Shift+↑`` / ``Ctrl+Shift+↓`` select the previous/next navigation
+  dimension for the vertical arrow pair.
 
-   On macOS, ``alt`` maps to the **Option** (⌥) key and ``shift`` maps to
-   **Shift** (⇧).  ``Command`` (⌘) is deliberately avoided, and plain
-   ``Ctrl`` + arrows are avoided because macOS captures ``Command+arrows``
-   and ``Ctrl+arrows`` for Mission Control and Spaces navigation before any
-   application sees them.  ``ctrl+alt`` is also avoided because
-   ``Control+Option`` is the VoiceOver modifier.
+The selection is local to the current plot and updates the badge immediately.
+All eight navigation and dimension-selection keys are configurable via
+:ref:`HyperSpy plot preferences <configuring-hyperspy-label>`. For example:
 
-   Every keyboard shortcut listed in this section is configurable via
-   :ref:`HyperSpy plot preferences <configuring-hyperspy-label>`.  For example:
+.. code-block:: python
 
-   .. code-block:: python
+    hs.preferences.Plot.key_navigation_left = "shift+left"
+    hs.preferences.Plot.key_navigation_dimension_left = "ctrl+shift+left"
+    hs.preferences.Plot.key_adjust_contrast = "ctrl+h"
+    hs.preferences.save()
 
-       # Use Ctrl+Shift for dimensions 4-5
-       hs.preferences.Plot.modifier_dims_45 = "ctrl+shift"
-       # Remap the contrast tool from ``h`` to ``ctrl+h``
-       hs.preferences.Plot.key_adjust_contrast = "ctrl+h"
-       hs.preferences.save()
-
-   See the :ref:`plot preferences table <plot_shortcut_preferences>` for all
-   available keys.
-
-Modifier keys are used to navigate multidimensional datasets. The defaults
-depend on your platform — see the table above.
-Modifier keys do not work with the numpad.
-
-.. _shortcuts_remote_instance:
+The numpad ``4``/``6`` keys navigate the focused horizontal dimension and
+numpad ``8``/``2`` navigate the focused vertical dimension. ``PageUp`` and
+``PageDown`` (``fn+up``/``fn+down`` on a MacBook) change the step multiplier.
+The same navigation keys work on all platforms.
 
 .. note::
 
-   .. versionadded:: 2.5
-      ``use_macos_shortcuts()`` and ``use_standard_shortcuts()``
-
-   **Connecting to a remote instance.** When the machine running HyperSpy
-   (the server) and the machine with the keyboard/mouse (the client) differ,
-   the platform defaults may be wrong.  HyperSpy provides convenience methods
-   to switch all modifier shortcuts at once:
-
-   - Call ``use_macos_shortcuts()`` to apply
-     macOS-appropriate modifiers.
-   - Call ``use_standard_shortcuts()`` to
-     apply standard Linux/Windows modifiers.
-
-   The two most common scenarios are described below.
-
-   **Linux/Windows server → macOS client** (e.g. Jupyter with a remote
-   kernel, SSH X11 forwarding, or VNC).  The server sees ``sys.platform`` as
-   ``"linux"`` and applies standard defaults, but your keyboard is macOS.
-   Additionally, the ``Ctrl`` → Command remapping that happens with a local
-   matplotlib macOS backend does **not** apply:
-
-   - **Browser-based (Jupyter/ipympl)**: The Command key is sent by the
-     browser as ``Meta``, which matplotlib on the server receives as
-     ``super`` — not ``ctrl``.  The default ``Ctrl+arrows`` shortcuts will
-     not respond to Command key presses.
-   - **SSH X11 forwarding**: Depends on your X server configuration (XQuartz
-     typically maps Command to ``Super``).
-
-    .. code-block:: python
-
-        # Option A — full macOS presets (recommended):
-        hs.preferences.Plot.use_macos_shortcuts()
-
-        # Option B — manual override if you prefer Command (⌘).  Note:
-        # macOS captures ⌘+arrows for Mission Control; disable that
-        # in System Settings → Keyboard → Keyboard Shortcuts → Mission
-        # Control for this to work.  You must also set this on the
-        # Linux server's hyperspy config, not on the macOS client.
-        hs.preferences.Plot.modifier_dims_01 = "super"     # ⌘+arrows for dims 0-1
-        hs.preferences.Plot.modifier_dims_45 = "super+alt"  # ⌘⌥+arrows for dims 4-5
-        hs.preferences.save()
-
-   **macOS server → Linux/Windows client** (e.g. remote desktop into a Mac
-   from a Linux or Windows machine).  The server applies the macOS defaults
-   (``shift`` for dims 0–1, ``alt+shift`` for dims 2–3, and ``ctrl+shift``
-   for dims 4–5), designed to avoid Mission Control, VoiceOver, and
-   text-navigation shortcuts as well as Command-key backend inconsistencies.
-   On a standard PC keyboard, ``use_standard_shortcuts()`` restores the
-   standard ``Shift``/``Ctrl``/``Alt`` bindings.
-
-   .. code-block:: python
-
-       hs.preferences.Plot.use_standard_shortcuts()
-       hs.preferences.save()
+   The initial navigation dimensions can be set programmatically with
+   ``s.plot(navigation_dimensions=(1, 3))`` or
+   ``s.axes_manager.navigation_dimensions = ("y", "energy")``. Both accept
+   integer indices, axis names, complex ``AxesManager`` indices, or axis
+   objects. The plot keyword applies only to that plot; the axes-manager
+   property is used for subsequent plots. This is transient view state and is
+   not stored in signal metadata. Set it to ``None`` to restore the first two
+   navigation axes.
 
 If you want to jump directly to a region of interest, hold the ``Shift`` key (configurable
 via :ref:`plot preferences <configuring-hyperspy-label>`, ``key_jump_to_click``) and click
@@ -204,10 +142,10 @@ The following keyboard shortcuts are available when the 1D signal figure is in f
     key                            function
     ============================   ==============================================
     ``e``                          Switch second pointer on/off
-    ``Shift`` + Arrows             Change coordinates for dimensions 0 and 1
-    ``Ctrl`` + Arrows [1]_         Change coordinates for dimensions 2 and 3
-    ``Alt`` + Arrows [1]_          Change coordinates for dimensions 4 and 5
-                                   (5+ dimensional datasets only)
+    ``Shift`` + ← / →              Decrease / increase horizontal dimension
+    ``Shift`` + ↑ / ↓              Decrease / increase vertical dimension
+    ``Ctrl+Shift`` + ← / →         Select previous / next horizontal dimension
+    ``Ctrl+Shift`` + ↑ / ↓         Select previous / next vertical dimension
     ``PageUp`` / ``fn+up``         Increase step size
     ``PageDown`` / ``fn+down``     Decrease step size
     ``+``                          Increase pointer size (navigator image)
@@ -217,8 +155,6 @@ The following keyboard shortcuts are available when the 1D signal figure is in f
     ``l``                          Toggle y-axis between log and linear scale
     ``Shift`` + click              Jump to clicked coordinates (configurable)
     ============================   ==============================================
-
-.. [1] On macOS: Option+Shift (⌥⇧) + Arrows for dims 2–3, Control+Shift (⌃⇧) + Arrows for dims 4–5.
 
 .. _shortcuts_model_plots:
 
@@ -299,10 +235,10 @@ The following keyboard shortcuts are available when the 2D signal figure is in f
     ============================   ==============================================
     key                            function
     ============================   ==============================================
-    ``Shift`` + Arrows             Change coordinates for dimensions 0 and 1
-    ``Ctrl`` + Arrows [2]_         Change coordinates for dimensions 2 and 3
-    ``Alt`` + Arrows [2]_          Change coordinates for dimensions 4 and 5
-                                   (5+ dimensional datasets only)
+    ``Shift`` + ← / →              Decrease / increase horizontal dimension
+    ``Shift`` + ↑ / ↓              Decrease / increase vertical dimension
+    ``Ctrl+Shift`` + ← / →         Select previous / next horizontal dimension
+    ``Ctrl+Shift`` + ↑ / ↓         Select previous / next vertical dimension
     ``PageUp`` / ``fn+up``         Increase step size
     ``PageDown`` / ``fn+down``     Decrease step size
     ``+``                          Increase pointer size (navigator image)
@@ -311,8 +247,6 @@ The following keyboard shortcuts are available when the 2D signal figure is in f
     ``l``                          Toggle intensity norm between log and linear
     ``Shift`` + click              Jump to clicked coordinates (configurable)
     ============================   ==============================================
-
-.. [2] On macOS: Option+Shift (⌥⇧) + Arrows for dims 2–3, Control+Shift (⌃⇧) + Arrows for dims 4–5.
 
 All keys above are configurable via preferences (see
 :ref:`plot preferences <configuring-hyperspy-label>`, ``Plot`` section).
@@ -329,51 +263,40 @@ Model-plot keyboard shortcuts (``a``, ``w``, ``d``) are described in
 
 .. table:: Configurable shortcut keys in the ``Plot`` preferences
 
-    ================================   ============   ============================================================================
-    Preference key                     Default        Description
-    ================================   ============   ============================================================================
-    ``dims_024_increase``              ``right``      Arrow key for moving right (dims 0, 2, 4)
-    ``dims_024_decrease``              ``left``       Arrow key for moving left (dims 0, 2, 4)
-    ``dims_135_increase``              ``down``       Arrow key for moving down (dims 1, 3, 5)
-    ``dims_135_decrease``              ``up``         Arrow key for moving up (dims 1, 3, 5)
-    ``modifier_dims_01``               ``shift``      Modifier for dimensions 0–1
-    ``modifier_dims_23``               ``ctrl`` \*    Modifier for dimensions 2–3
-    ``modifier_dims_45``               ``alt`` \*     Modifier for dimensions 4–5
-    ``key_toggle_pointer``             ``e``          Toggle second pointer
-    ``key_adjust_contrast``            ``h``          Launch contrast adjustment tool
-    ``key_toggle_log``                 ``l``          Toggle log/linear norm or y-scale
-    ``key_widget_increase``            ``+``          Increase cursor size
-    ``key_widget_decrease``            ``-``          Decrease cursor size
-    ``key_jump_to_click``              ``shift``      Modifier key for jump-to-click on span/cursor widgets
-    ``key_rotation_snap``              ``shift``      Modifier key for 30° rotation snap on 2D line
-    ``key_rectangle_x_increase``       ``x``          Increase rectangle widget x-size
-    ``key_rectangle_x_decrease``       ``c``          Decrease rectangle widget x-size
-    ``key_rectangle_y_increase``       ``y``          Increase rectangle widget y-size
-    ``key_rectangle_y_decrease``       ``u``          Decrease rectangle widget y-size
-    ``key_step_increase``              ``pageup``     Increase navigation step multiplier
-    ``key_step_decrease``              ``pagedown``   Decrease navigation step multiplier
-    ``key_toggle_adjust_position``     ``a``          Toggle component position adjustment in 1D model plots
-    ``key_toggle_plot_components``     ``w``          Toggle component line visibility in 1D model plots
-    ``key_toggle_residual``            ``d``          Toggle residual (Signal - Model) line in 1D model plots
-    ================================   ============   ============================================================================
+    ===================================   ====================   ============================================================================================
+    Preference key                        Default                Description
+    ===================================   ====================   ============================================================================================
+    ``key_navigation_left``               ``shift+left``         Decrease focused horizontal navigation dimension
+    ``key_navigation_right``              ``shift+right``        Increase focused horizontal navigation dimension
+    ``key_navigation_up``                 ``shift+up``           Decrease focused vertical navigation dimension
+    ``key_navigation_down``               ``shift+down``         Increase focused vertical navigation dimension
+    ``key_navigation_dimension_left``     ``ctrl+shift+left``    Select previous horizontal navigation dimension
+    ``key_navigation_dimension_right``    ``ctrl+shift+right``   Select next horizontal navigation dimension
+    ``key_navigation_dimension_up``       ``ctrl+shift+up``      Select previous vertical navigation dimension
+    ``key_navigation_dimension_down``     ``ctrl+shift+down``    Select next vertical navigation dimension
+    ``key_toggle_pointer``                ``e``                  Toggle second pointer
+    ``key_adjust_contrast``               ``h``                  Launch contrast adjustment tool
+    ``key_toggle_log``                    ``l``                  Toggle log/linear norm or y-scale
+    ``key_widget_increase``               ``+``                  Increase cursor size
+    ``key_widget_decrease``               ``-``                  Decrease cursor size
+    ``key_jump_to_click``                 ``shift``              Modifier key for jump-to-click on span/cursor widgets
+    ``key_rotation_snap``                 ``shift``              Modifier key for 30° rotation snap on 2D line
+    ``key_rectangle_x_increase``          ``x``                  Increase rectangle widget x-size
+    ``key_rectangle_x_decrease``          ``c``                  Decrease rectangle widget x-size
+    ``key_rectangle_y_increase``          ``y``                  Increase rectangle widget y-size
+    ``key_rectangle_y_decrease``          ``u``                  Decrease rectangle widget y-size
+    ``key_step_increase``                 ``pageup``             Increase navigation step multiplier
+    ``key_step_decrease``                 ``pagedown``           Decrease navigation step multiplier
+    ``key_toggle_adjust_position``        ``a``                  Toggle component position adjustment in 1D model plots
+    ``key_toggle_plot_components``        ``w``                  Toggle component line visibility in 1D model plots
+    ``key_toggle_residual``               ``d``                  Toggle residual (Signal - Model) line in 1D model plots
+    ===================================   ====================   ============================================================================================
 
-\* On macOS, ``modifier_dims_23`` defaults to ``alt+shift`` and
-``modifier_dims_45`` defaults to ``ctrl+shift``.  The ``super`` (Command/Windows
-key) modifier is excluded from choices on macOS because the system captures
-``Command+arrows`` for Mission Control and matplotlib backends use
-inconsistent key-event prefixes for the Command key.
-
-All modifier keys accept ``ctrl``, ``alt``, ``shift``, ``super``, and any
-``+``-separated combination of these (``super`` is unavailable on macOS).
+Navigation and dimension-selection keys accept single keys or ``+``-separated
+combinations such as ``ctrl+shift+left``.
 
 .. versionadded:: 2.5
-
-The ``platform_shortcuts`` trait (``"auto"``, ``"macos"``, or ``"standard"``)
-applies a complete preset for the navigation modifier keys at once.  Setting
-it to ``"macos"`` or ``"standard"`` is equivalent to calling
-``use_macos_shortcuts()`` or
-``use_standard_shortcuts()``.  The default
-``"auto"`` picks the preset based on ``sys.platform``.
+   ``reset_shortcuts()``
 
 To restore all keyboard shortcut preferences to their defaults without
 changing other plot preferences, call ``reset_shortcuts()``:
@@ -388,9 +311,8 @@ changing other plot preferences, call ``reset_shortcuts()``:
    .. versionadded:: 2.5
 
    To see all current key bindings in a readable table at any time, call
-    ``hs.show_keybindings()``.  This prints
-    the active shortcuts grouped by category, using the same naming convention as
-    the table above.
+   ``hs.show_keybindings()``. This prints the active shortcuts grouped by
+   category, using the same naming convention as the table above.
 
 
 .. _plot.customize_images:

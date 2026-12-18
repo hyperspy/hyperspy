@@ -1,3 +1,5 @@
-Add ``hs.show_keybindings()``, platform-specific shortcut presets with a
-``reset_shortcuts()`` method, and configurable 1D model-plot shortcuts for
-keyboard shortcut discovery and customisation.
+Add focused dimension-pair navigation for interactive plots, with a navigator
+badge showing the active navigation axes by name, configurable keyboard
+shortcuts, ``navigation_dimensions`` selection on :meth:`~.api.signals.BaseSignal.plot`
+and ``AxesManager``, shortcut discovery via ``hs.show_keybindings()``,
+``reset_shortcuts()``, and configurable 1D model-plot shortcuts.
