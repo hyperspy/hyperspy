@@ -373,7 +373,8 @@ def test_navigation_badge_outside_axes(navigator_kind):
         badge_bbox = s._plot._navigation_badge.get_window_extent(renderer)
         axes_bbox = badge_plot.ax.get_window_extent(renderer)
         assert badge_bbox.y0 >= axes_bbox.y1 - 1e-6
-        assert badge_bbox.x1 <= axes_bbox.x1 + 1e-6
+        assert badge_bbox.x1 <= figure.bbox.x1
+        assert badge_bbox.y1 <= figure.bbox.y1
     finally:
         if s._plot is not None:
             s._plot.close()

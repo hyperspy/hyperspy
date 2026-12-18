@@ -78,9 +78,9 @@ dimensions:
 - ``Shift+↑`` / ``Shift+↓`` decrease/increase the focused vertical navigation
   dimension.
 
-The focused dimensions are shown in a compact badge just above the
-upper-right corner of the navigator plot (or the signal plot when there is no
-navigator), outside the data area, using the axis names. For example,
+The focused dimensions are shown in a compact badge at the upper-right
+corner of the figure canvas, outside the data area, using the axis names.
+For example,
 ``←/→ y   ↑/↓ energy``. If an axis has no name, its dimension index is shown;
 duplicate names are disambiguated with the index.
 

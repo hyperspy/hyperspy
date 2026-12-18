@@ -330,14 +330,15 @@ class MPL_HyperExplorer:
         else:
             return
         ax = badge_plot.ax
+        figure = badge_plot.get_mpl_figure()
         self._navigation_badge_plot = badge_plot
         self._navigation_badge = ax.text(
-            1.0,
-            1.0,
+            0.99,
+            0.99,
             self._navigation_badge_text(),
-            transform=ax.transAxes,
+            transform=figure.transFigure,
             ha="right",
-            va="bottom",
+            va="top",
             fontsize=8,
             color="black",
             bbox={
@@ -348,7 +349,7 @@ class MPL_HyperExplorer:
             },
             zorder=10,
             clip_on=False,
-            animated=badge_plot.figure.canvas.supports_blit,
+            animated=figure.canvas.supports_blit,
         )
         self._navigation_badge.set_in_layout(False)
         badge_plot.render_figure()
