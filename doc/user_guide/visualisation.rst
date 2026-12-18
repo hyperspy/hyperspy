@@ -91,7 +91,20 @@ To change which dimensions the arrow keys control, use the arrow keys with
 - ``Ctrl+Shift+↑`` / ``Ctrl+Shift+↓`` select the previous/next navigation
   dimension for the vertical arrow pair.
 
-The selection is local to the current plot and updates the badge immediately.
+The selection is stored on the signal's ``AxesManager`` and updates the badge
+immediately; it is also used for subsequent plots of that signal. The
+horizontal dimension must always have a lower index than the vertical
+dimension. Increasing the horizontal dimension past the vertical one pushes
+the vertical dimension to the next higher axis, and selection wraps at the
+highest pair. With a single selected dimension, only the horizontal arrows
+are active.
+
+Each navigation axis also has a checkbox in the axes GUI and in the
+navigation sliders GUI. Select up to two axes: the lower selected axis
+controls ``←/→`` and the higher selected axis controls ``↑/↓``. The checkbox
+for the only selected axis is disabled while a single axis is selected, and
+unselected axes are disabled while two axes are selected.
+
 All eight navigation and dimension-selection keys are configurable via
 :ref:`HyperSpy plot preferences <configuring-hyperspy-label>`. For example:
 
@@ -111,14 +124,15 @@ The same navigation keys work on all platforms.
 
    .. versionadded:: 2.5
 
-   The initial navigation dimensions can be set programmatically with
+   The navigation dimensions can be set programmatically with
    ``s.plot(navigation_dimensions=(1, 3))`` or
    ``s.axes_manager.navigation_dimensions = ("y", "energy")``. Both accept
    integer indices, axis names, complex ``AxesManager`` indices, or axis
-   objects. The plot keyword applies only to that plot; the axes-manager
-   property is used for subsequent plots. This is transient view state and is
-   not stored in signal metadata. Set it to ``None`` to restore the first two
-   navigation axes.
+   objects. Reversed or equal pairs raise ``ValueError``. The plot keyword
+   sets the axes-manager selection for that plot and subsequent plots. This
+   is transient view state and is not stored in signal metadata. Set it to
+   ``None`` to restore the first two navigation axes, or pass a single
+   dimension to control only the horizontal arrows.
 
 If you want to jump directly to a region of interest, hold the ``Shift`` key (configurable
 via :ref:`plot preferences <configuring-hyperspy-label>`, ``key_jump_to_click``) and click
