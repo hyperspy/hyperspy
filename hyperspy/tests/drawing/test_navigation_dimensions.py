@@ -57,15 +57,15 @@ def test_plot_navigation_dimensions_by_index_and_name():
         assert s._plot.navigation_dimensions == (1, 3)
         assert s._plot._navigation_badge.get_text() == "←/→ beta   ↑/↓ delta"
 
-        s.plot(navigation_dimensions=("gamma", "alpha"))
-        assert s._plot.navigation_dimensions == (2, 0)
-        assert s._plot._navigation_badge.get_text() == "←/→ gamma   ↑/↓ alpha"
+        s.plot(navigation_dimensions=("alpha", "gamma"))
+        assert s._plot.navigation_dimensions == (0, 2)
+        assert s._plot._navigation_badge.get_text() == "←/→ alpha   ↑/↓ gamma"
     finally:
         if s._plot is not None:
             s._plot.close()
 
 
-def test_axes_manager_navigation_dimensions_default_and_plot_override():
+def test_axes_manager_navigation_dimensions_and_plot_selection():
     s = _make_named_signal(
         hs.signals.Signal1D,
         (3, 5, 7, 11, 13),
@@ -79,9 +79,13 @@ def test_axes_manager_navigation_dimensions_default_and_plot_override():
         assert s._plot.navigation_dimensions == (1, 2)
         assert s.axes_manager.navigation_dimensions == (1, 2)
 
+        s.axes_manager.navigation_dimensions = ("beta", "delta")
+        assert s._plot.navigation_dimensions == (1, 3)
+        assert s._plot._navigation_badge.get_text() == "←/→ beta   ↑/↓ delta"
+
         s.plot(navigation_dimensions=(0, 3))
         assert s._plot.navigation_dimensions == (0, 3)
-        assert s.axes_manager.navigation_dimensions == (1, 2)
+        assert s.axes_manager.navigation_dimensions == (0, 3)
     finally:
         if s._plot is not None:
             s._plot.close()
@@ -109,6 +113,7 @@ def test_navigation_dimensions_live_update_badge_and_axes():
             "key_press_event", _key_event(canvas, ax, "ctrl+shift+right")
         )
         assert s._plot.navigation_dimensions == (2, 3)
+        assert s.axes_manager.navigation_dimensions == (2, 3)
         assert s._plot._navigation_badge.get_text() == "←/→ gamma   ↑/↓ delta"
     finally:
         if s._plot is not None:
@@ -118,12 +123,12 @@ def test_navigation_dimensions_live_update_badge_and_axes():
 def test_navigation_badge_updates_on_dimension_selection_in_2d():
     s = _make_named_signal(
         hs.signals.Signal2D,
-        (3, 5, 7, 11),
-        ("scan_x", "scan_y"),
+        (3, 5, 7, 11, 13),
+        ("scan_x", "scan_y", "scan_z"),
     )
     try:
-        s.plot(navigation_dimensions=(1, 0))
-        assert s._plot._navigation_badge.get_text() == "←/→ scan_y   ↑/↓ scan_x"
+        s.plot(navigation_dimensions=(0, 2))
+        assert s._plot._navigation_badge.get_text() == "←/→ scan_x   ↑/↓ scan_z"
         for axis in s.axes_manager.navigation_axes:
             axis.index = 1
         canvas = s._plot.signal_plot.figure.canvas
@@ -132,13 +137,14 @@ def test_navigation_badge_updates_on_dimension_selection_in_2d():
         canvas.callbacks.process(
             "key_press_event", _key_event(canvas, ax, "shift+right")
         )
-        assert s.axes_manager.navigation_axes[1].index == 2
+        assert s.axes_manager.navigation_axes[0].index == 2
 
         canvas.callbacks.process(
-            "key_press_event", _key_event(canvas, ax, "ctrl+shift+down")
+            "key_press_event", _key_event(canvas, ax, "ctrl+shift+right")
         )
-        assert s._plot.navigation_dimensions == (1, 1)
-        assert s._plot._navigation_badge.get_text() == "←/→ scan_y   ↑/↓ scan_y"
+        assert s._plot.navigation_dimensions == (1, 2)
+        assert s.axes_manager.navigation_dimensions == (1, 2)
+        assert s._plot._navigation_badge.get_text() == "←/→ scan_y   ↑/↓ scan_z"
     finally:
         if s._plot is not None:
             s._plot.close()
@@ -159,16 +165,16 @@ def test_navigation_badge_rendered_after_dimension_selection(navigator_kind):
     else:
         s = _make_named_signal(
             hs.signals.Signal1D,
-            (3, 5, 13),
-            ("alpha", "beta"),
+            (3, 5, 7, 13),
+            ("alpha", "beta", "gamma"),
         )
         kwargs = {
             "navigation_dimensions": (0, 1),
-            "navigator": hs.signals.Signal1D(np.zeros(5)),
+            "navigator": "spectrum",
         }
         expected_type = Signal1DFigure
-        expected_dimensions = (1, 1)
-        expected_text = "←/→ beta   ↑/↓ beta"
+        expected_dimensions = (1, 2)
+        expected_text = "←/→ beta   ↑/↓ gamma"
     try:
         s.plot(**kwargs)
         badge_plot = s._plot._navigation_badge_plot
@@ -230,8 +236,8 @@ def test_navigation_subfigure_connects_one_key_handler():
 
 
 def test_navigation_only_plot_handles_keys_and_disconnects():
-    s = hs.signals.Signal1D(np.zeros((3, 5))).transpose(signal_axes=0)
-    for axis, name in zip(s.axes_manager.navigation_axes, ("alpha", "beta")):
+    s = hs.signals.Signal1D(np.zeros((3, 5, 7))).transpose(signal_axes=0)
+    for axis, name in zip(s.axes_manager.navigation_axes, ("alpha", "beta", "gamma")):
         axis.name = name
     try:
         s.plot(navigation_dimensions=(0, 1))
@@ -252,8 +258,9 @@ def test_navigation_only_plot_handles_keys_and_disconnects():
         canvas.callbacks.process(
             "key_press_event", _key_event(canvas, ax, "ctrl+shift+right")
         )
-        assert plot.navigation_dimensions == (1, 1)
-        assert plot._navigation_badge.get_text() == "←/→ beta   ↑/↓ beta"
+        assert plot.navigation_dimensions == (1, 2)
+        assert s.axes_manager.navigation_dimensions == (1, 2)
+        assert plot._navigation_badge.get_text() == "←/→ beta   ↑/↓ gamma"
 
         cids = [cid for _, cid in plot._navigation_cids]
         plot.close()
@@ -346,6 +353,10 @@ def test_plot_navigation_dimensions_invalid():
     try:
         with pytest.raises(ValueError):
             s.plot(navigation_dimensions=("missing",))
+        with pytest.raises(ValueError):
+            s.plot(navigation_dimensions=(1, 0))
+        with pytest.raises(ValueError):
+            s.plot(navigation_dimensions=(1, 1))
     finally:
         if s._plot is not None:
             s._plot.close()

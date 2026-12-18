@@ -212,6 +212,16 @@ class MPL_HyperExplorer:
             return False
 
     def plot(self, **kwargs):
+        navigation_dimensions_event = (
+            self.axes_manager.events.navigation_dimensions_changed
+        )
+        if (
+            self._on_navigation_dimensions_changed
+            not in navigation_dimensions_event.connected
+        ):
+            navigation_dimensions_event.connect(
+                self._on_navigation_dimensions_changed, []
+            )
         # Parse the kwargs for plotting complex data
         for key in ["power_spectrum", "fft_shift"]:
             if key in kwargs:
@@ -368,6 +378,12 @@ class MPL_HyperExplorer:
             cid = canvas.mpl_connect("key_press_event", self._on_navigation_key_press)
             self._navigation_cids.append((canvas, cid))
 
+    def _on_navigation_dimensions_changed(self, obj=None):
+        dimensions = self.axes_manager.navigation_dimensions
+        if dimensions != self.navigation_dimensions:
+            self.navigation_dimensions = dimensions
+            self._update_navigation_badge()
+
     def _on_navigation_key_press(self, event):
         updated_dimensions = self.axes_manager.key_navigator(
             event, navigation_dimensions=self.navigation_dimensions
@@ -376,8 +392,7 @@ class MPL_HyperExplorer:
             updated_dimensions is not None
             and updated_dimensions != self.navigation_dimensions
         ):
-            self.navigation_dimensions = updated_dimensions
-            self._update_navigation_badge()
+            self.axes_manager.navigation_dimensions = updated_dimensions
 
     def assign_pointer(self):
         if self.navigator_data_function is None:
@@ -414,6 +429,17 @@ class MPL_HyperExplorer:
         for canvas, cid in self._navigation_cids:
             canvas.mpl_disconnect(cid)
         self._navigation_cids.clear()
+        if self.axes_manager is not None:
+            navigation_dimensions_event = (
+                self.axes_manager.events.navigation_dimensions_changed
+            )
+            if (
+                self._on_navigation_dimensions_changed
+                in navigation_dimensions_event.connected
+            ):
+                navigation_dimensions_event.disconnect(
+                    self._on_navigation_dimensions_changed
+                )
 
         self.events.closed.trigger(obj=self)
         for f in self.events.closed.connected:

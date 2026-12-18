@@ -391,11 +391,11 @@ class TestAxesHotkeys:
         self.am.navigation_dimensions = (1, 3)
         assert self.am.navigation_dimensions == (1, 3)
 
-        self.am.navigation_dimensions = ("axis_5", "axis_2")
-        assert self.am.navigation_dimensions == (5, 2)
+        self.am.navigation_dimensions = ("axis_2", "axis_5")
+        assert self.am.navigation_dimensions == (2, 5)
 
-        self.am.navigation_dimensions = (navigation_axes[4], navigation_axes[0])
-        assert self.am.navigation_dimensions == (4, 0)
+        self.am.navigation_dimensions = (navigation_axes[0], navigation_axes[4])
+        assert self.am.navigation_dimensions == (0, 4)
 
         self.am.navigation_dimensions = (1 + 1j, 4 + 1j)
         assert self.am.navigation_dimensions == (1, 4)
@@ -420,6 +420,30 @@ class TestAxesHotkeys:
             self.am.navigation_dimensions = (0, 6)
         with pytest.raises(ValueError):
             self.am.navigation_dimensions = (self.am.signal_axes[0],)
+        with pytest.raises(ValueError, match="horizontal navigation dimension"):
+            self.am.navigation_dimensions = (3, 1)
+        with pytest.raises(ValueError, match="horizontal navigation dimension"):
+            self.am.navigation_dimensions = (2, 2)
+        with pytest.raises(ValueError, match="horizontal navigation dimension"):
+            self.am.key_navigator(
+                fake_key_event(preferences.Plot.key_navigation_right),
+                navigation_dimensions=(2, 1),
+            )
+
+    def test_navigation_dimensions_changed_event(self):
+        changes = []
+
+        def callback():
+            changes.append(self.am.navigation_dimensions)
+
+        self.am.events.navigation_dimensions_changed.connect(callback, [])
+        try:
+            self.am.navigation_dimensions = (1, 3)
+            self.am.navigation_dimensions = (1, 3)
+            self.am.navigation_dimensions = None
+        finally:
+            self.am.events.navigation_dimensions_changed.disconnect(callback)
+        assert changes == [(1, 3), (0, 1)]
 
     def test_hotkeys_in_six_dimensions(self):
         "Step twice increasing and once decreasing all axes"
@@ -458,44 +482,58 @@ class TestAxesHotkeys:
         assert navigation_axes[4].index == 1
 
     def test_dimension_selection_keys_cycle_and_wrap(self):
+        right = fake_key_event(preferences.Plot.key_navigation_dimension_right)
+        left = fake_key_event(preferences.Plot.key_navigation_dimension_left)
+        down = fake_key_event(preferences.Plot.key_navigation_dimension_down)
+        up = fake_key_event(preferences.Plot.key_navigation_dimension_up)
+
         self.am.navigation_dimensions = (0, 1)
-
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_right)
-        )
-        assert self.am.navigation_dimensions == (1, 1)
-
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_right)
-        )
-        assert self.am.navigation_dimensions == (2, 1)
-
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_left)
-        )
-        assert self.am.navigation_dimensions == (1, 1)
-
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_down)
-        )
+        self.am.key_navigator(right)
         assert self.am.navigation_dimensions == (1, 2)
+        self.am.key_navigator(right)
+        assert self.am.navigation_dimensions == (2, 3)
+        self.am.key_navigator(left)
+        assert self.am.navigation_dimensions == (1, 3)
+        self.am.key_navigator(down)
+        assert self.am.navigation_dimensions == (1, 4)
+        self.am.key_navigator(up)
+        assert self.am.navigation_dimensions == (1, 3)
 
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_up)
-        )
-        assert self.am.navigation_dimensions == (1, 1)
-
-        self.am.navigation_dimensions = (5, 1)
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_right)
-        )
+        self.am.navigation_dimensions = (4, 5)
+        self.am.key_navigator(right)
         assert self.am.navigation_dimensions == (0, 1)
 
+        self.am.navigation_dimensions = (0, 1)
+        self.am.key_navigator(left)
+        assert self.am.navigation_dimensions == (4, 5)
+
+        self.am.navigation_dimensions = (1, 2)
+        self.am.key_navigator(down)
+        assert self.am.navigation_dimensions == (1, 3)
+
         self.am.navigation_dimensions = (1, 5)
-        self.am.key_navigator(
-            fake_key_event(preferences.Plot.key_navigation_dimension_down)
-        )
-        assert self.am.navigation_dimensions == (1, 0)
+        self.am.key_navigator(down)
+        assert self.am.navigation_dimensions == (1, 2)
+        self.am.key_navigator(up)
+        assert self.am.navigation_dimensions == (1, 5)
+
+        self.am.navigation_dimensions = (0, 2)
+        self.am.key_navigator(right)
+        assert self.am.navigation_dimensions == (1, 2)
+        self.am.key_navigator(right)
+        assert self.am.navigation_dimensions == (2, 3)
+
+        self.am.navigation_dimensions = (5,)
+        self.am.key_navigator(right)
+        assert self.am.navigation_dimensions == (0,)
+        self.am.key_navigator(left)
+        assert self.am.navigation_dimensions == (5,)
+
+        self.am.navigation_dimensions = (2,)
+        self.am.key_navigator(down)
+        assert self.am.navigation_dimensions == (2,)
+        self.am.key_navigator(up)
+        assert self.am.navigation_dimensions == (2,)
 
     def test_explicit_navigation_dimensions_do_not_mutate_axes_manager(self):
         self.am.navigation_dimensions = (0, 1)

@@ -1702,6 +1702,17 @@ class AxesManager(t.HasTraits):
             """,
             arguments=["obj"],
         )
+        self.events.navigation_dimensions_changed = Event(
+            """
+            Event that triggers when the navigation dimensions controlled by
+            the arrow keys change.
+
+            Parameters
+            ----------
+            obj : The AxesManager that the event belongs to.
+            """,
+            arguments=["obj"],
+        )
 
         self._navigation_dimensions = None
         # Remove all axis for cases, we reinitiliase the AxesManager
@@ -2378,8 +2389,9 @@ class AxesManager(t.HasTraits):
         """Navigation axes controlled by the arrow keys.
 
         The first index is controlled by the left/right arrows and the
-        optional second index by the up/down arrows. The setter accepts any
-        dimension specification accepted by indexing an
+        optional second index by the up/down arrows. When two dimensions are
+        selected, the horizontal index must be lower than the vertical index.
+        The setter accepts any dimension specification accepted by indexing an
         :class:`AxesManager`: an integer index, an axis name, a complex index
         or a :class:`BaseDataAxis`. Setting to ``None`` restores the default
         first two navigation axes.
@@ -2390,12 +2402,15 @@ class AxesManager(t.HasTraits):
 
     @navigation_dimensions.setter
     def navigation_dimensions(self, dimensions):
+        previous = self.navigation_dimensions
         if dimensions is None:
             self._navigation_dimensions = None
         else:
             self._navigation_dimensions = self._normalize_navigation_dimensions(
                 dimensions
             )
+        if self.navigation_dimensions != previous:
+            self.events.navigation_dimensions_changed.trigger(obj=self)
 
     def _default_navigation_dimensions(self):
         return tuple(range(min(self.navigation_dimension, 2)))
@@ -2404,10 +2419,13 @@ class AxesManager(t.HasTraits):
         dimensions = getattr(self, "_navigation_dimensions", None)
         if dimensions is None:
             return
-        if len(dimensions) > self.navigation_dimension or any(
-            index >= self.navigation_dimension for index in dimensions
+        if (
+            len(dimensions) > self.navigation_dimension
+            or any(index >= self.navigation_dimension for index in dimensions)
+            or (len(dimensions) == 2 and dimensions[0] >= dimensions[1])
         ):
             self._navigation_dimensions = None
+            self.events.navigation_dimensions_changed.trigger(obj=self)
 
     def _resolve_navigation_dimension(self, dimension):
         try:
@@ -2434,9 +2452,15 @@ class AxesManager(t.HasTraits):
             raise ValueError(
                 "navigation_dimensions specifies more dimensions than available"
             )
-        return tuple(
+        resolved = tuple(
             self._resolve_navigation_dimension(dimension) for dimension in dimensions
         )
+        if len(resolved) == 2 and resolved[0] >= resolved[1]:
+            raise ValueError(
+                "The horizontal navigation dimension must be lower than the "
+                "vertical navigation dimension"
+            )
+        return resolved
 
     def key_navigator(self, event, navigation_dimensions=None):
         """Set hotkeys for controlling the indices of the navigator plot."""
@@ -2484,16 +2508,42 @@ class AxesManager(t.HasTraits):
                     except TraitError:
                         pass
             elif dimension_slot < len(dimensions):
-                new_dimensions = list(dimensions)
-                new_dimensions[dimension_slot] = (
-                    new_dimensions[dimension_slot] + direction
-                ) % self.navigation_dimension
-                new_dimensions = tuple(new_dimensions)
-                if update_axes_manager:
-                    self.navigation_dimensions = new_dimensions
-                else:
-                    return new_dimensions
+                new_dimensions = self._cycle_navigation_dimensions(
+                    dimensions, dimension_slot, direction
+                )
+                if new_dimensions != dimensions:
+                    if update_axes_manager:
+                        self.navigation_dimensions = new_dimensions
+                    else:
+                        return new_dimensions
         return None if update_axes_manager else dimensions
+
+    def _cycle_navigation_dimensions(self, dimensions, dimension_slot, direction):
+        """Return navigation dimensions after cycling one arrow dimension."""
+        navigation_dimension = self.navigation_dimension
+        if len(dimensions) == 1:
+            if dimension_slot != 0:
+                return dimensions
+            return ((dimensions[0] + direction) % navigation_dimension,)
+        horizontal, vertical = dimensions
+        if dimension_slot == 0:
+            if direction > 0:
+                new_horizontal = horizontal + 1
+                if new_horizontal < vertical:
+                    return (new_horizontal, vertical)
+                if vertical + 1 < navigation_dimension:
+                    return (new_horizontal, vertical + 1)
+                return (0, 1)
+            if horizontal > 0:
+                return (horizontal - 1, vertical)
+            return (navigation_dimension - 2, navigation_dimension - 1)
+        if direction > 0:
+            if vertical + 1 < navigation_dimension:
+                return (horizontal, vertical + 1)
+            return (horizontal, horizontal + 1)
+        if vertical - 1 > horizontal:
+            return (horizontal, vertical - 1)
+        return (horizontal, navigation_dimension - 1)
 
     def copy(self):
         return copy.copy(self)

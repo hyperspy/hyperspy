@@ -3114,6 +3114,11 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         if self.axes_manager.ragged:
             raise RuntimeError("Plotting ragged signal is not supported.")
+        if axes_manager is None:
+            axes_manager = self.axes_manager
+        if navigation_dimensions is not None:
+            axes_manager.navigation_dimensions = navigation_dimensions
+        navigation_dimensions = axes_manager.navigation_dimensions
         if self._plot is not None:
             self._plot.close()
         if "power_spectrum" in kwargs:
@@ -3122,15 +3127,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
                     "The parameter `power_spectrum` required a "
                     "signal with complex data type."
                 )
-
-        if axes_manager is None:
-            axes_manager = self.axes_manager
-        if navigation_dimensions is None:
-            navigation_dimensions = axes_manager.navigation_dimensions
-        else:
-            navigation_dimensions = axes_manager._normalize_navigation_dimensions(
-                navigation_dimensions
-            )
         if self.is_rgbx is True:
             if axes_manager.navigation_size < 2:
                 navigator = None

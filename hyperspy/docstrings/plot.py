@@ -75,9 +75,11 @@ BASE_PLOT_DOCSTRING_PARAMETERS = """navigator : str, None, or :class:`~hyperspy.
         navigation_dimensions : tuple of dimension specifications, optional
             One or two navigation dimensions controlled by the arrow keys.
             The first is controlled by the left/right arrows and the optional
-            second by the up/down arrows. Each item can be an integer index,
-            an axis name, a complex index, or a
-            :class:`~hyperspy.axes.BaseDataAxis`. If None, the axes manager's
+            second by the up/down arrows; when two are given, the first must
+            have a lower index than the second. Each item can be an integer
+            index, an axis name, a complex index, or a
+            :class:`~hyperspy.axes.BaseDataAxis`. The selection is stored on
+            the axes manager. If None, the axes manager's current
             ``navigation_dimensions`` are used.
         navigator_kwds : dict
             Only for image navigator, additional keyword arguments for
