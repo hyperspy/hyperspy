@@ -16,6 +16,8 @@
 # You should have received a copy of the GNU General Public License
 # along with HyperSpy. If not, see <https://www.gnu.org/licenses/#GPL>.
 
+from unittest import mock
+
 import matplotlib
 import numpy as np
 import pytest
@@ -258,6 +260,29 @@ def test_navigation_only_plot_handles_keys_and_disconnects():
         assert plot._navigation_cids == []
         key_callbacks = canvas.callbacks.callbacks.get("key_press_event", {})
         assert all(cid not in key_callbacks for cid in cids)
+    finally:
+        if s._plot is not None:
+            s._plot.close()
+
+
+def test_navigation_badge_export_skips_blit_draw(tmp_path):
+    s = _make_named_signal(
+        hs.signals.Signal1D,
+        (3, 5, 13),
+        ("alpha", "beta"),
+    )
+    try:
+        s.plot(navigation_dimensions=(0, 1))
+        badge_plot = s._plot._navigation_badge_plot
+        figure = badge_plot.get_mpl_figure()
+        assert figure.canvas.supports_blit
+        with mock.patch.object(
+            badge_plot, "_draw_animated", wraps=badge_plot._draw_animated
+        ) as draw_animated:
+            figure.savefig(tmp_path / "navigation.png")
+        draw_animated.assert_not_called()
+        assert badge_plot._background is None
+        assert (tmp_path / "navigation.png").stat().st_size > 0
     finally:
         if s._plot is not None:
             s._plot.close()
