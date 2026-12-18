@@ -142,55 +142,181 @@ class PlotConfig(t.HasTraits):
         label="Color map signal",
         desc="Set the default color map for the signal plot.",
     )
-    dims_024_increase = t.Str("right", label="Navigate right")
-    dims_024_decrease = t.Str(
-        "left",
-        label="Navigate left",
+    # ---- Navigation -------------------------------------------------------
+    key_navigation_left = t.Str(
+        "shift+left",
+        label="Decrease active horizontal navigation dimension",
+        desc="Key to decrease the active horizontal navigation dimension index.",
+        group="Navigation",
     )
-    dims_135_increase = t.Str(
-        "down",
-        label="Navigate down",
+    key_navigation_right = t.Str(
+        "shift+right",
+        label="Increase active horizontal navigation dimension",
+        desc="Key to increase the active horizontal navigation dimension index.",
+        group="Navigation",
     )
-    dims_135_decrease = t.Str(
-        "up",
-        label="Navigate up",
+    key_navigation_up = t.Str(
+        "shift+up",
+        label="Decrease active vertical navigation dimension",
+        desc="Key to decrease the active vertical navigation dimension index.",
+        group="Navigation",
     )
-    modifier_dims_01 = t.Enum(
-        [
-            "ctrl",
-            "alt",
-            "shift",
-            "ctrl+alt",
-            "ctrl+shift",
-            "alt+shift",
-            "ctrl+alt+shift",
-        ],
-        label="Modifier key for 1st and 2nd dimensions",
-    )  # 0 elem is default
-    modifier_dims_23 = t.Enum(
-        [
-            "shift",
-            "alt",
-            "ctrl",
-            "ctrl+alt",
-            "ctrl+shift",
-            "alt+shift",
-            "ctrl+alt+shift",
-        ],
-        label="Modifier key for 3rd and 4th dimensions",
-    )  # 0 elem is default
-    modifier_dims_45 = t.Enum(
-        [
-            "alt",
-            "ctrl",
-            "shift",
-            "ctrl+alt",
-            "ctrl+shift",
-            "alt+shift",
-            "ctrl+alt+shift",
-        ],
-        label="Modifier key for 5th and 6th dimensions",
-    )  # 0 elem is default
+    key_navigation_down = t.Str(
+        "shift+down",
+        label="Increase active vertical navigation dimension",
+        desc="Key to increase the active vertical navigation dimension index.",
+        group="Navigation",
+    )
+    key_navigation_dimension_left = t.Str(
+        "ctrl+shift+left",
+        label="Select previous horizontal navigation dimension",
+        desc="Key to select the previous horizontal arrow-key navigation dimension.",
+        group="Navigation",
+    )
+    key_navigation_dimension_right = t.Str(
+        "ctrl+shift+right",
+        label="Select next horizontal navigation dimension",
+        desc="Key to select the next horizontal arrow-key navigation dimension.",
+        group="Navigation",
+    )
+    key_navigation_dimension_up = t.Str(
+        "ctrl+shift+up",
+        label="Select previous vertical navigation dimension",
+        desc="Key to select the previous vertical arrow-key navigation dimension.",
+        group="Navigation",
+    )
+    key_navigation_dimension_down = t.Str(
+        "ctrl+shift+down",
+        label="Select next vertical navigation dimension",
+        desc="Key to select the next vertical arrow-key navigation dimension.",
+        group="Navigation",
+    )
+    _SHORTCUT_GROUPS = {
+        "Navigation",
+        "Plot Interaction",
+        "Widget Resize",
+        "Model Plot",
+    }
+
+    # ---- Plot Interaction -------------------------------------------------
+    key_toggle_pointer = t.Str(
+        "e",
+        label="Toggle second pointer key",
+        desc="Key to toggle the second pointer on/off in 1D signal plots.",
+        group="Plot Interaction",
+    )
+    key_adjust_contrast = t.Str(
+        "h",
+        label="Adjust contrast tool key",
+        desc="Key to launch the contrast adjustment tool in 2D image plots.",
+        group="Plot Interaction",
+    )
+    key_toggle_log = t.Str(
+        "l",
+        label="Toggle log/linear key",
+        desc="Key to toggle between logarithmic and linear norm or y-scale.",
+        group="Plot Interaction",
+    )
+    key_widget_increase = t.Str(
+        "+",
+        label="Widget increase size key",
+        desc="Key to increase the size of navigator cursors.",
+        group="Widget Resize",
+    )
+    key_widget_decrease = t.Str(
+        "-",
+        label="Widget decrease size key",
+        desc="Key to decrease the size of navigator cursors.",
+        group="Widget Resize",
+    )
+    key_rectangle_x_increase = t.Str(
+        "x",
+        label="Rectangle x-size increase key",
+        desc="Key to increase the x-size of a rectangle widget.",
+        group="Widget Resize",
+    )
+    key_rectangle_x_decrease = t.Str(
+        "c",
+        label="Rectangle x-size decrease key",
+        desc="Key to decrease the x-size of a rectangle widget.",
+        group="Widget Resize",
+    )
+    key_rectangle_y_increase = t.Str(
+        "y",
+        label="Rectangle y-size increase key",
+        desc="Key to increase the y-size of a rectangle widget.",
+        group="Widget Resize",
+    )
+    key_rectangle_y_decrease = t.Str(
+        "u",
+        label="Rectangle y-size decrease key",
+        desc="Key to decrease the y-size of a rectangle widget.",
+        group="Widget Resize",
+    )
+    key_step_increase = t.Str(
+        "pageup",
+        label="Step increase key",
+        desc="Key to increase the navigation step multiplier. "
+        "On MacBooks, ``pageup`` is generated by ``fn+up``; "
+        "set to ``fn+up`` if the backend supports it.",
+        group="Navigation",
+    )
+    key_step_decrease = t.Str(
+        "pagedown",
+        label="Step decrease key",
+        desc="Key to decrease the navigation step multiplier. "
+        "On MacBooks, ``pagedown`` is generated by ``fn+down``; "
+        "set to ``fn+down`` if the backend supports it.",
+        group="Navigation",
+    )
+    key_jump_to_click = t.Str(
+        "shift",
+        label="Jump-to-click modifier key",
+        desc="Modifier key held during a click to jump the pointer "
+        "to the cursor position in 1D signal and 2D image plots.",
+        group="Widget Resize",
+    )
+    key_rotation_snap = t.Str(
+        "shift",
+        label="Rotation snap modifier key",
+        desc="Modifier key held during rotation to snap line/wire "
+        "rotation to 30-degree increments.",
+        group="Widget Resize",
+    )
+    # ---- Model Plot Shortcuts ---------------------------------------------
+    key_toggle_adjust_position = t.Str(
+        "a",
+        label="Toggle adjust position key",
+        desc="Key to toggle component position adjustment lines in 1D model plots.",
+        group="Model Plot",
+    )
+    key_toggle_plot_components = t.Str(
+        "w",
+        label="Toggle plot components key",
+        desc="Key to toggle component line visibility in 1D model plots.",
+        group="Model Plot",
+    )
+    key_toggle_residual = t.Str(
+        "d",
+        label="Toggle residual line key",
+        desc="Key to toggle the residual (Signal - Model) line in 1D model plots.",
+        group="Model Plot",
+    )
+
+    def reset_shortcuts(self):
+        """Restore keyboard shortcut preferences to their defaults.
+
+        Only shortcut preferences are reset; other plot preferences are left
+        unchanged. Call ``hs.preferences.save()`` to persist the restored
+        defaults.
+        """
+        shortcut_traits = [
+            name
+            for name in self.editable_traits()
+            if self.trait(name).group in self._SHORTCUT_GROUPS
+        ]
+        self.reset_traits(traits=shortcut_traits)
+
     pick_tolerance = t.CFloat(
         7.5, label="Pick tolerance", desc="The pick tolerance of ROIs in screen pixels."
     )
@@ -217,6 +343,8 @@ def template2config(template, config):
 
 def config2template(template, config):
     for section, traited_class in template.items():
+        if not config.has_section(section):
+            continue
         config_dict = {}
         for name, value in config.items(section):
             if value == "True":
@@ -250,17 +378,21 @@ if defaults_file_exists:
                 if config.has_option(section, option):
                     config.set(section, option, config2.get(section, option))
                 else:
+                    config2.remove_option(section, option)
                     rewrite = True
         else:
             rewrite = True
 
+# The template already contains defaults. Apply only the options explicitly
+# present in the user's file.
+config2template(template, config2 if defaults_file_exists else config)
+
 if not defaults_file_exists or rewrite is True:
     _logger.info("Writing the config file")
+    resolved_config = configparser.ConfigParser(allow_no_value=True)
+    template2config(template, resolved_config)
     with open(defaults_file, "w") as df:
-        config.write(df)
-
-# Use the traited classes to cast the content of the ConfigParser
-config2template(template, config)
+        resolved_config.write(df)
 
 
 @add_gui_method(toolkey="hyperspy.Preferences")

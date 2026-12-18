@@ -95,6 +95,195 @@ def print_known_signal_types(style=None):
     display(table)
 
 
+def show_keybindings(platform=None):
+    """Print all keyboard shortcuts with their current key bindings.
+
+    Displays a table grouped by category (Navigation, Plot Interaction,
+    Widget Resize, Model Plot).  The shortcut column shows the actual
+    key or key-chord currently active — change any entry by setting the
+    corresponding ``hs.preferences.Plot.<name>`` trait.
+
+    On macOS the shortcut column shows the physical keys to press
+    (e.g. ``⌘+←/→`` instead of ``super+←/→``).
+
+    Parameters
+    ----------
+    platform : {"macos", "standard", "auto"} or None, default None
+        Override the display style for the shortcut column:
+
+        - ``"macos"`` — use macOS symbols (⌃⌘⌥⇧) and MacBook key aliases.
+        - ``"standard"`` — use raw ASCII modifier names (ctrl, shift, alt).
+        - ``"auto"`` — detect from ``sys.platform``.
+        - ``None`` (default) — detect from ``sys.platform``.
+
+    Examples
+    --------
+    >>> hs.show_keybindings(platform="standard") # doctest: +SKIP
+    +------------------+--------------+---------------------------------------+
+    | Category         |   Shortcut   | Action                                |
+    +------------------+--------------+---------------------------------------+
+    | Navigation       |   shift+←    | Decrease focused horizontal dimension |
+    | Navigation       |   shift+→    | Increase focused horizontal dimension |
+    | Navigation       |   shift+↑    | Decrease focused vertical dimension   |
+    | Navigation       |   shift+↓    | Increase focused vertical dimension   |
+    | Navigation       | ctrl+shift+← | Select previous horizontal dimension  |
+    | Navigation       | ctrl+shift+→ | Select next horizontal dimension      |
+    | Navigation       | ctrl+shift+↑ | Select previous vertical dimension    |
+    | Navigation       | ctrl+shift+↓ | Select next vertical dimension        |
+    | Navigation       |    pageup    | Increase step multiplier              |
+    | Navigation       |   pagedown   | Decrease step multiplier              |
+    | Plot Interaction |      e       | Toggle second pointer                 |
+    | Plot Interaction |      h       | Launch contrast adjustment tool       |
+    | Plot Interaction |      l       | Toggle log/linear scale               |
+    | Widget Resize    |      +       | Increase widget size                  |
+    | Widget Resize    |      -       | Decrease widget size                  |
+    | Widget Resize    |      x       | Increase rectangle width              |
+    | Widget Resize    |      c       | Decrease rectangle width              |
+    | Widget Resize    |      y       | Increase rectangle height             |
+    | Widget Resize    |      u       | Decrease rectangle height             |
+    | Widget Resize    |    shift     | Jump-to-click on span/cursor          |
+    | Widget Resize    |    shift     | Snap to 30° during line rotation      |
+    | Model Plot       |      a       | Toggle adjust-position lines          |
+    | Model Plot       |      w       | Toggle plot-components visibility     |
+    | Model Plot       |      d       | Toggle residual display               |
+    +------------------+--------------+---------------------------------------+
+
+    Notes
+    -----
+    Keyboard shortcut preferences are in ``hs.preferences.Plot``.
+    To change a shortcut, in a Jupyter notebook::
+
+        hs.preferences.Plot.key_toggle_log = "shift+l"
+
+    or edit your ``~/.hyperspy/hyperspyrc`` configuration file.
+    """
+    import sys
+
+    from prettytable import PrettyTable
+
+    from hyperspy.defaults_parser import preferences
+    from hyperspy.misc.utils import display
+
+    if platform is None:
+        is_macos = sys.platform == "darwin"
+    elif platform == "macos":
+        is_macos = True
+    elif platform == "standard":
+        is_macos = False
+    elif platform == "auto":
+        is_macos = sys.platform == "darwin"
+    else:
+        raise ValueError(
+            f"platform must be 'macos', 'standard', 'auto', or None, got {platform!r}"
+        )
+
+    # Modifier key → macOS symbol (other platforms use the raw ASCII name).
+    _MOD_SYMBOLS = {
+        "ctrl": "\u2303",  # ⌃
+        "super": "\u2318",  # ⌘
+        "alt": "\u2325",  # ⌥
+        "shift": "\u21e7",  # ⇧
+    }
+    _ARROW_SYMBOLS = {
+        "left": "\u2190",
+        "right": "\u2192",
+        "up": "\u2191",
+        "down": "\u2193",
+    }
+
+    # Keys that have no dedicated physical key on a MacBook.
+    _MACBOOK_ALIASES = {
+        "pageup": "fn+\u2191",  # fn+↑
+        "pagedown": "fn+\u2193",  # fn+↓
+        "home": "fn+\u2190",  # fn+←
+        "end": "fn+\u2192",  # fn+→
+    }
+
+    def _display_key(raw):
+        """Translate a raw config key into a platform-native display label."""
+        if is_macos and raw.lower() in _MACBOOK_ALIASES:
+            return _MACBOOK_ALIASES[raw.lower()]
+
+        parts = [_ARROW_SYMBOLS.get(part.lower(), part) for part in raw.split("+")]
+        if not is_macos:
+            return "+".join(parts)
+
+        # Modifier combos: "super+alt" → "⌘+⌥".
+        return "+".join(_MOD_SYMBOLS.get(part, part) for part in parts)
+
+    def _mod(name):
+        return getattr(preferences.Plot, name)
+
+    table = PrettyTable()
+    table.field_names = ["Category", "Shortcut", "Action"]
+    table.align = "l"
+    table.align["Shortcut"] = "c"
+
+    # ---- Navigation ----
+    category = "Navigation"
+
+    navigation_keys = {
+        "key_navigation_left": "Decrease focused horizontal dimension",
+        "key_navigation_right": "Increase focused horizontal dimension",
+        "key_navigation_up": "Decrease focused vertical dimension",
+        "key_navigation_down": "Increase focused vertical dimension",
+        "key_navigation_dimension_left": "Select previous horizontal dimension",
+        "key_navigation_dimension_right": "Select next horizontal dimension",
+        "key_navigation_dimension_up": "Select previous vertical dimension",
+        "key_navigation_dimension_down": "Select next vertical dimension",
+    }
+    for name, action in navigation_keys.items():
+        table.add_row([category, _display_key(_mod(name)), action])
+
+    # Step multiplier
+    step_inc = _mod("key_step_increase")
+    step_dec = _mod("key_step_decrease")
+    if step_inc == step_dec:
+        table.add_row(
+            [category, _display_key(step_inc), "Increase/decrease step multiplier"]
+        )
+    else:
+        table.add_row([category, _display_key(step_inc), "Increase step multiplier"])
+        table.add_row([category, _display_key(step_dec), "Decrease step multiplier"])
+
+    # ---- Plot Interaction ----
+    category = "Plot Interaction"
+    plot_keys = {
+        "key_toggle_pointer": "Toggle second pointer",
+        "key_adjust_contrast": "Launch contrast adjustment tool",
+        "key_toggle_log": "Toggle log/linear scale",
+    }
+    for name, action in plot_keys.items():
+        table.add_row([category, _display_key(_mod(name)), action])
+
+    # ---- Widget Resize ----
+    category = "Widget Resize"
+    widget_keys = {
+        "key_widget_increase": "Increase widget size",
+        "key_widget_decrease": "Decrease widget size",
+        "key_rectangle_x_increase": "Increase rectangle width",
+        "key_rectangle_x_decrease": "Decrease rectangle width",
+        "key_rectangle_y_increase": "Increase rectangle height",
+        "key_rectangle_y_decrease": "Decrease rectangle height",
+        "key_jump_to_click": "Jump-to-click on span/cursor",
+        "key_rotation_snap": "Snap to 30° during line rotation",
+    }
+    for name, action in widget_keys.items():
+        table.add_row([category, _display_key(_mod(name)), action])
+
+    # ---- Model Plot ----
+    category = "Model Plot"
+    model_keys = {
+        "key_toggle_adjust_position": "Toggle adjust-position lines",
+        "key_toggle_plot_components": "Toggle plot-components visibility",
+        "key_toggle_residual": "Toggle residual display",
+    }
+    for name, action in model_keys.items():
+        table.add_row([category, _display_key(_mod(name)), action])
+
+    display(table)
+
+
 __all__ = [
     "interactive",
     "markers",
@@ -102,6 +291,7 @@ __all__ = [
     "plot",
     "print_known_signal_types",
     "roi",
+    "show_keybindings",
     "samfire",
     "stack",
     "transpose",

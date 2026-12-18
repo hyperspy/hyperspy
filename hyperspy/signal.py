@@ -3097,7 +3097,15 @@ class BaseSignal(FancySlicing, MVA, MVATools):
     def navigator(self, navigator):
         self.metadata.set_item("_HyperSpy.navigator", navigator)
 
-    def plot(self, navigator="auto", axes_manager=None, plot_markers=True, **kwargs):
+    def plot(
+        self,
+        navigator="auto",
+        axes_manager=None,
+        plot_markers=True,
+        navigation_dimensions=None,
+        show_navigation_badge=True,
+        **kwargs,
+    ):
         """%s
         %s
         %s
@@ -3107,6 +3115,11 @@ class BaseSignal(FancySlicing, MVA, MVATools):
 
         if self.axes_manager.ragged:
             raise RuntimeError("Plotting ragged signal is not supported.")
+        if axes_manager is None:
+            axes_manager = self.axes_manager
+        if navigation_dimensions is not None:
+            axes_manager.navigation_dimensions = navigation_dimensions
+        navigation_dimensions = axes_manager.navigation_dimensions
         if self._plot is not None:
             self._plot.close()
         if "power_spectrum" in kwargs:
@@ -3115,9 +3128,6 @@ class BaseSignal(FancySlicing, MVA, MVATools):
                     "The parameter `power_spectrum` required a "
                     "signal with complex data type."
                 )
-
-        if axes_manager is None:
-            axes_manager = self.axes_manager
         if self.is_rgbx is True:
             if axes_manager.navigation_size < 2:
                 navigator = None
@@ -3159,6 +3169,8 @@ class BaseSignal(FancySlicing, MVA, MVATools):
             )
 
         self._plot.axes_manager = axes_manager
+        self._plot.navigation_dimensions = navigation_dimensions
+        self._plot.show_navigation_badge = show_navigation_badge
         self._plot.signal_data_function = partial(self._get_current_data, as_numpy=True)
 
         if self.metadata.has_item("Signal.quantity"):

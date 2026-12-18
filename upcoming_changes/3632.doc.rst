@@ -1,0 +1,2 @@
+Document platform-specific keyboard shortcut defaults, preference-based
+customisation, remote-instance configuration, and runtime keybinding discovery.

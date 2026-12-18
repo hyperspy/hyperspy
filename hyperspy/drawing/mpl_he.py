@@ -55,6 +55,12 @@ class MPL_HyperExplorer:
         self.axis = None
         self.pointer = None
         self._pointer_nav_dim = None
+        self.navigation_dimensions = ()
+        self.show_navigation_badge = True
+        self._navigation_dimensions_axes_manager = None
+        self._navigation_badge = None
+        self._navigation_badge_plot = None
+        self._navigation_cids = []
 
         self.events = Events()
         self.events.closed = Event(
@@ -208,6 +214,15 @@ class MPL_HyperExplorer:
             return False
 
     def plot(self, **kwargs):
+        self._navigation_dimensions_axes_manager = self.axes_manager
+        navigation_dimensions_event = self._navigation_dimensions_axes_manager.events.navigation_dimensions_changed
+        if (
+            self._on_navigation_dimensions_changed
+            not in navigation_dimensions_event.connected
+        ):
+            navigation_dimensions_event.connect(
+                self._on_navigation_dimensions_changed, []
+            )
         # Parse the kwargs for plotting complex data
         for key in ["power_spectrum", "fft_shift"]:
             if key in kwargs:
@@ -232,6 +247,8 @@ class MPL_HyperExplorer:
                 if pointer is not None:
                     self.events.closed.connect(self.pointer.disconnect, [])
             self.plot_signal(**kwargs)
+            self._create_navigation_badge()
+            self._connect_navigation_keys()
             if _is_widget_backend() and "fig" not in kwargs:
                 if plot_style not in ["vertical", "horizontal", None]:
                     raise ValueError(
@@ -277,6 +294,113 @@ class MPL_HyperExplorer:
         else:
             plot_sig_and_nav(plot_style)
 
+    def _navigation_badge_text(self):
+        if not self.navigation_dimensions:
+            return ""
+        nav_axes = self.axes_manager.navigation_axes
+        names = [str(axis.name) for axis in nav_axes]
+
+        def _axis_label(dimension_index):
+            name = names[dimension_index]
+            if name in ("", "<undefined>"):
+                return f"dim {dimension_index}"
+            if names.count(name) > 1:
+                return f"{name} (dim {dimension_index})"
+            return name
+
+        labels = []
+        if len(self.navigation_dimensions) > 0:
+            labels.append(f"←/→ {_axis_label(self.navigation_dimensions[0])}")
+        if len(self.navigation_dimensions) > 1:
+            labels.append(f"↑/↓ {_axis_label(self.navigation_dimensions[1])}")
+        return "   ".join(labels)
+
+    def _create_navigation_badge(self):
+        if not self.show_navigation_badge or not self.navigation_dimensions:
+            return
+        if (
+            self.navigator_plot is not None
+            and getattr(self.navigator_plot, "ax", None) is not None
+        ):
+            badge_plot = self.navigator_plot
+        elif (
+            self.signal_plot is not None
+            and getattr(self.signal_plot, "ax", None) is not None
+        ):
+            badge_plot = self.signal_plot
+        else:
+            return
+        ax = badge_plot.ax
+        figure = badge_plot.get_mpl_figure()
+        self._navigation_badge_plot = badge_plot
+        self._navigation_badge = ax.text(
+            0.99,
+            0.99,
+            self._navigation_badge_text(),
+            transform=figure.transFigure,
+            ha="right",
+            va="top",
+            fontsize=8,
+            color="black",
+            bbox={
+                "facecolor": "white",
+                "alpha": 0.75,
+                "edgecolor": "none",
+                "boxstyle": "round,pad=0.25",
+            },
+            zorder=10,
+            clip_on=False,
+            animated=figure.canvas.supports_blit,
+        )
+        self._navigation_badge.set_in_layout(False)
+        badge_plot.render_figure()
+
+    def _update_navigation_badge(self):
+        if self._navigation_badge is None:
+            return
+        self._navigation_badge.set_text(self._navigation_badge_text())
+        if (
+            self._navigation_badge_plot is not None
+            and self._navigation_badge_plot.figure is not None
+        ):
+            self._navigation_badge_plot.render_figure()
+
+    def _connect_navigation_keys(self):
+        if not self.axes_manager.navigation_axes:
+            return
+        canvases = []
+        for plot in (self.signal_plot, self.navigator_plot):
+            figure = getattr(plot, "figure", None)
+            if figure is None:
+                continue
+            canvas = figure.canvas
+            if all(canvas is not existing for existing in canvases):
+                canvases.append(canvas)
+        for canvas in canvases:
+            cid = canvas.mpl_connect("key_press_event", self._on_navigation_key_press)
+            self._navigation_cids.append((canvas, cid))
+
+    def _on_navigation_dimensions_changed(self, obj=None):
+        axes_manager = self._navigation_dimensions_axes_manager
+        if axes_manager is None:
+            return
+        dimensions = axes_manager.navigation_dimensions
+        if dimensions != self.navigation_dimensions:
+            self.navigation_dimensions = dimensions
+            self._update_navigation_badge()
+
+    def _on_navigation_key_press(self, event):
+        updated_dimensions = self.axes_manager.key_navigator(
+            event, navigation_dimensions=self.navigation_dimensions
+        )
+        if (
+            updated_dimensions is not None
+            and updated_dimensions != self.navigation_dimensions
+        ):
+            axes_manager = self._navigation_dimensions_axes_manager
+            if axes_manager is not None:
+                axes_manager.navigation_dimensions = updated_dimensions
+
     def assign_pointer(self):
         if self.navigator_data_function is None:
             nav_dim = 0
@@ -309,6 +433,23 @@ class MPL_HyperExplorer:
         3. run the close method of the signal_plot and navigator_plot
         4. reset the attribute
         """
+        for canvas, cid in self._navigation_cids:
+            canvas.mpl_disconnect(cid)
+        self._navigation_cids.clear()
+        axes_manager = self._navigation_dimensions_axes_manager
+        if axes_manager is not None:
+            navigation_dimensions_event = (
+                axes_manager.events.navigation_dimensions_changed
+            )
+            if (
+                self._on_navigation_dimensions_changed
+                in navigation_dimensions_event.connected
+            ):
+                navigation_dimensions_event.disconnect(
+                    self._on_navigation_dimensions_changed
+                )
+        self._navigation_dimensions_axes_manager = None
+
         self.events.closed.trigger(obj=self)
         for f in self.events.closed.connected:
             self.events.closed.disconnect(f)
@@ -319,3 +460,5 @@ class MPL_HyperExplorer:
 
         self.navigator_plot = None
         self.signal_plot = None
+        self._navigation_badge = None
+        self._navigation_badge_plot = None

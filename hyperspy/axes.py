@@ -1702,7 +1702,19 @@ class AxesManager(t.HasTraits):
             """,
             arguments=["obj"],
         )
+        self.events.navigation_dimensions_changed = Event(
+            """
+            Event that triggers when the navigation dimensions controlled by
+            the arrow keys change.
 
+            Parameters
+            ----------
+            obj : The AxesManager that the event belongs to.
+            """,
+            arguments=["obj"],
+        )
+
+        self._navigation_dimensions = None
         # Remove all axis for cases, we reinitiliase the AxesManager
         if self._axes:
             self.remove(self._axes)
@@ -2293,6 +2305,7 @@ class AxesManager(t.HasTraits):
         )
 
         self._update_max_index()
+        self._validate_navigation_dimensions()
 
     @property
     def signal_axes(self):
@@ -2371,62 +2384,166 @@ class AxesManager(t.HasTraits):
             # _update_attribute
             axis.navigate = tl.pop(0)
 
-    def key_navigator(self, event):
+    @property
+    def navigation_dimensions(self):
+        """Navigation axes controlled by the arrow keys.
+
+        The first index is controlled by the left/right arrows and the
+        optional second index by the up/down arrows. When two dimensions are
+        selected, the horizontal index must be lower than the vertical index.
+        The setter accepts any dimension specification accepted by indexing an
+        :class:`AxesManager`: an integer index, an axis name, a complex index
+        or a :class:`BaseDataAxis`. Setting to ``None`` restores the default
+        first two navigation axes.
+        """
+        if self._navigation_dimensions is None:
+            return self._default_navigation_dimensions()
+        return self._navigation_dimensions
+
+    @navigation_dimensions.setter
+    def navigation_dimensions(self, dimensions):
+        previous = self.navigation_dimensions
+        if dimensions is None:
+            self._navigation_dimensions = None
+        else:
+            self._navigation_dimensions = self._normalize_navigation_dimensions(
+                dimensions
+            )
+        if self.navigation_dimensions != previous:
+            self.events.navigation_dimensions_changed.trigger(obj=self)
+
+    def _default_navigation_dimensions(self):
+        return tuple(range(min(self.navigation_dimension, 2)))
+
+    def _validate_navigation_dimensions(self):
+        dimensions = getattr(self, "_navigation_dimensions", None)
+        if dimensions is None:
+            return
+        if (
+            len(dimensions) > self.navigation_dimension
+            or any(index >= self.navigation_dimension for index in dimensions)
+            or (len(dimensions) == 2 and dimensions[0] >= dimensions[1])
+        ):
+            self._navigation_dimensions = None
+            self.events.navigation_dimensions_changed.trigger(obj=self)
+
+    def _resolve_navigation_dimension(self, dimension):
+        try:
+            axis = self._axes_getter(dimension)
+        except (IndexError, TypeError) as exc:
+            raise ValueError(f"Invalid navigation dimension: {dimension!r}") from exc
+        for index, navigation_axis in enumerate(self.navigation_axes):
+            if navigation_axis is axis:
+                return index
+        raise ValueError(f"{dimension!r} does not refer to a navigation axis")
+
+    def _normalize_navigation_dimensions(self, dimensions):
+        if dimensions is None:
+            return self._default_navigation_dimensions()
+        if isinstance(dimensions, (str, BaseDataAxis)) or not hasattr(
+            dimensions, "__iter__"
+        ):
+            dimensions = (dimensions,)
+        else:
+            dimensions = tuple(dimensions)
+        if not 1 <= len(dimensions) <= 2:
+            raise ValueError("navigation_dimensions must contain one or two dimensions")
+        if len(dimensions) > self.navigation_dimension:
+            raise ValueError(
+                "navigation_dimensions specifies more dimensions than available"
+            )
+        resolved = tuple(
+            self._resolve_navigation_dimension(dimension) for dimension in dimensions
+        )
+        if len(resolved) == 2 and resolved[0] >= resolved[1]:
+            raise ValueError(
+                "The horizontal navigation dimension must be lower than the "
+                "vertical navigation dimension"
+            )
+        return resolved
+
+    def key_navigator(self, event, navigation_dimensions=None):
         """Set hotkeys for controlling the indices of the navigator plot."""
 
         if self.navigation_dimension == 0:
             # No hotkeys exist that do anything in this case
             return
 
-        # keyDict values are (axis_index, direction)
-        mod01 = preferences.Plot.modifier_dims_01
-        mod23 = preferences.Plot.modifier_dims_23
-        mod45 = preferences.Plot.modifier_dims_45
+        update_axes_manager = navigation_dimensions is None
+        if update_axes_manager:
+            dimensions = self.navigation_dimensions
+        else:
+            dimensions = self._normalize_navigation_dimensions(navigation_dimensions)
 
-        dim0_decrease = mod01 + "+" + preferences.Plot.dims_024_decrease
-        dim0_increase = mod01 + "+" + preferences.Plot.dims_024_increase
-        dim1_decrease = mod01 + "+" + preferences.Plot.dims_135_decrease
-        dim1_increase = mod01 + "+" + preferences.Plot.dims_135_increase
-        dim2_decrease = mod23 + "+" + preferences.Plot.dims_024_decrease
-        dim2_increase = mod23 + "+" + preferences.Plot.dims_024_increase
-        dim3_decrease = mod23 + "+" + preferences.Plot.dims_135_decrease
-        dim3_increase = mod23 + "+" + preferences.Plot.dims_135_increase
-        dim4_decrease = mod45 + "+" + preferences.Plot.dims_024_decrease
-        dim4_increase = mod45 + "+" + preferences.Plot.dims_024_increase
-        dim5_decrease = mod45 + "+" + preferences.Plot.dims_135_decrease
-        dim5_increase = mod45 + "+" + preferences.Plot.dims_135_increase
-
-        keyDict = {
-            # axes 0, 1
-            **dict.fromkeys([dim0_decrease, "4"], (0, -1)),
-            **dict.fromkeys([dim0_increase, "6"], (0, +1)),
-            **dict.fromkeys([dim1_decrease, "8"], (1, -1)),
-            **dict.fromkeys([dim1_increase, "2"], (1, +1)),
-            # axes 2, 3
-            **dict.fromkeys([dim2_decrease], (2, -1)),
-            **dict.fromkeys([dim2_increase], (2, +1)),
-            **dict.fromkeys([dim3_decrease], (3, -1)),
-            **dict.fromkeys([dim3_increase], (3, +1)),
-            # axes 4, 5
-            **dict.fromkeys([dim4_decrease], (4, -1)),
-            **dict.fromkeys([dim4_increase], (4, +1)),
-            **dict.fromkeys([dim5_decrease], (5, -1)),
-            **dict.fromkeys([dim5_increase], (5, +1)),
-        }
-
-        if event.key == "pageup":
+        if event.key == preferences.Plot.key_step_increase:
             self._step += 1
-        elif event.key == "pagedown":
+            return None if update_axes_manager else dimensions
+        elif event.key == preferences.Plot.key_step_decrease:
             if self._step > 1:
                 self._step -= 1
-        else:
-            try:
-                # may raise keyerror
-                axes_index, direction = keyDict[event.key]
-                axes = self.navigation_axes[axes_index]  # may raise indexerror
-                axes.index += direction * self._step  # may raise traiterror
-            except (KeyError, IndexError, TraitError):
-                pass
+            return None if update_axes_manager else dimensions
+
+        keyDict = {
+            preferences.Plot.key_navigation_left: ("move", 0, -1),
+            preferences.Plot.key_navigation_right: ("move", 0, +1),
+            preferences.Plot.key_navigation_up: ("move", 1, -1),
+            preferences.Plot.key_navigation_down: ("move", 1, +1),
+            "4": ("move", 0, -1),
+            "6": ("move", 0, +1),
+            "8": ("move", 1, -1),
+            "2": ("move", 1, +1),
+            preferences.Plot.key_navigation_dimension_left: ("select", 0, -1),
+            preferences.Plot.key_navigation_dimension_right: ("select", 0, +1),
+            preferences.Plot.key_navigation_dimension_up: ("select", 1, -1),
+            preferences.Plot.key_navigation_dimension_down: ("select", 1, +1),
+        }
+        action = keyDict.get(event.key)
+        if action is not None:
+            kind, dimension_slot, direction = action
+            if kind == "move":
+                if dimension_slot < len(dimensions):
+                    axis = self.navigation_axes[dimensions[dimension_slot]]
+                    try:
+                        axis.index += direction * self._step
+                    except TraitError:
+                        pass
+            elif dimension_slot < len(dimensions):
+                new_dimensions = self._cycle_navigation_dimensions(
+                    dimensions, dimension_slot, direction
+                )
+                if new_dimensions != dimensions:
+                    if update_axes_manager:
+                        self.navigation_dimensions = new_dimensions
+                    else:
+                        return new_dimensions
+        return None if update_axes_manager else dimensions
+
+    def _cycle_navigation_dimensions(self, dimensions, dimension_slot, direction):
+        """Return navigation dimensions after cycling one arrow dimension."""
+        navigation_dimension = self.navigation_dimension
+        if len(dimensions) == 1:
+            if dimension_slot != 0:
+                return dimensions
+            return ((dimensions[0] + direction) % navigation_dimension,)
+        horizontal, vertical = dimensions
+        if dimension_slot == 0:
+            if direction > 0:
+                new_horizontal = horizontal + 1
+                if new_horizontal < vertical:
+                    return (new_horizontal, vertical)
+                if vertical + 1 < navigation_dimension:
+                    return (new_horizontal, vertical + 1)
+                return (0, 1)
+            if horizontal > 0:
+                return (horizontal - 1, vertical)
+            return (navigation_dimension - 2, navigation_dimension - 1)
+        if direction > 0:
+            if vertical + 1 < navigation_dimension:
+                return (horizontal, vertical + 1)
+            return (horizontal, horizontal + 1)
+        if vertical - 1 > horizontal:
+            return (horizontal, vertical - 1)
+        return (horizontal, navigation_dimension - 1)
 
     def copy(self):
         return copy.copy(self)

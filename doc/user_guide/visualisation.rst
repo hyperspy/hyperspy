@@ -58,7 +58,8 @@ To change the current coordinates, click on the pointer (which will be a line
 or a square depending on the dimensions of the data) and drag it around. It is
 also possible to move the pointer by using the numpad arrows **when numlock is
 on and the spectrum or navigator figure is selected**. When using the numpad
-arrows the PageUp and PageDown keys change the size of the step.
+arrows the PageUp and PageDown keys (``fn+up`` / ``fn+down`` on a MacBook)
+change the size of the step.
 
 The current coordinates can be either set by navigating the
 :meth:`~.api.signals.BaseSignal.plot`, or specified by pixel indices
@@ -68,23 +69,77 @@ in ``s.axes_manager.indices`` or as calibrated coordinates in
 An extra cursor can be added by pressing the ``e`` key. Pressing ``e`` once
 more will disable the extra cursor:
 
-In matplotlib, left and right arrow keys are by default set to navigate the
-"zoom" history. To avoid the problem of changing zoom while navigating,
-``Ctrl`` + arrows can be used instead. Navigating without using the modifier keys
-will be deprecated in version 2.0.
+In matplotlib, the left and right arrow keys are assigned to zoom history by
+default. HyperSpy therefore uses ``Shift`` with the arrow keys to navigate
+dimensions:
 
-To navigate navigation dimensions larger than 2, modifier keys can be used.
-The defaults are ``Shift`` + ``left``/``right`` and ``Shift`` + ``up``/``down``,
-(``Alt`` + ``left``/``right`` and ``Alt`` + ``up``/``down``)
-for navigating dimensions 2 and 3 (4 and 5) respectively. Modifier keys do not work with the numpad.
+- ``Shift+←`` / ``Shift+→`` decrease/increase the focused horizontal
+  navigation dimension.
+- ``Shift+↑`` / ``Shift+↓`` decrease/increase the focused vertical navigation
+  dimension.
 
-Hotkeys and modifier keys for navigating the plot can be set in the
-:ref:`HyperSpy plot preferences <configuring-hyperspy-label>`.
-Note that some combinations will not work for all platforms, as some systems reserve them for
-other purposes.
+The focused dimensions are shown in a compact badge at the upper-right
+corner of the figure canvas, outside the data area, using the axis names.
+For example,
+``←/→ y   ↑/↓ energy``. If an axis has no name, its dimension index is shown;
+duplicate names are disambiguated with the index. To hide the badge, pass
+``show_navigation_badge=False`` to :meth:`~.api.signals.BaseSignal.plot`;
+arrow-key navigation and dimension selection continue to work.
 
-If you want to jump to some point in the dataset.  In that case you can hold the ``Shift`` key
-and click the point you are interested in.  That will automatically take you to that point in the
+To change which dimensions the arrow keys control, use the arrow keys with
+``Ctrl+Shift``:
+
+- ``Ctrl+Shift+←`` / ``Ctrl+Shift+→`` select the previous/next navigation
+  dimension for the horizontal arrow pair.
+- ``Ctrl+Shift+↑`` / ``Ctrl+Shift+↓`` select the previous/next navigation
+  dimension for the vertical arrow pair.
+
+The selection is stored on the signal's ``AxesManager`` and updates the badge
+immediately; it is also used for subsequent plots of that signal. The
+horizontal dimension must always have a lower index than the vertical
+dimension. Increasing the horizontal dimension past the vertical one pushes
+the vertical dimension to the next higher axis, and selection wraps at the
+highest pair. With a single selected dimension, only the horizontal arrows
+are active.
+
+Each navigation axis also has a checkbox in the axes GUI and in the
+navigation sliders GUI. Select up to two axes: the lower selected axis
+controls ``←/→`` and the higher selected axis controls ``↑/↓``. The checkbox
+for the only selected axis is disabled while a single axis is selected, and
+unselected axes are disabled while two axes are selected.
+
+All eight navigation and dimension-selection keys are configurable via
+:ref:`HyperSpy plot preferences <configuring-hyperspy-label>`. For example:
+
+.. code-block:: python
+
+    hs.preferences.Plot.key_navigation_left = "shift+left"
+    hs.preferences.Plot.key_navigation_dimension_left = "ctrl+shift+left"
+    hs.preferences.Plot.key_adjust_contrast = "ctrl+h"
+    hs.preferences.save()
+
+The numpad ``4``/``6`` keys navigate the focused horizontal dimension and
+numpad ``8``/``2`` navigate the focused vertical dimension. ``PageUp`` and
+``PageDown`` (``fn+up``/``fn+down`` on a MacBook) change the step multiplier.
+The same navigation keys work on all platforms.
+
+.. note::
+
+   .. versionadded:: 2.7
+
+   The navigation dimensions can be set programmatically with
+   ``s.plot(navigation_dimensions=(1, 3))`` or
+   ``s.axes_manager.navigation_dimensions = ("y", "energy")``. Both accept
+   integer indices, axis names, complex ``AxesManager`` indices, or axis
+   objects. Reversed or equal pairs raise ``ValueError``. The plot keyword
+   sets the axes-manager selection for that plot and subsequent plots. This
+   is transient view state and is not stored in signal metadata. Set it to
+   ``None`` to restore the first two navigation axes, or pass a single
+   dimension to control only the horizontal arrows.
+
+If you want to jump directly to a region of interest, hold the ``Shift`` key (configurable
+via :ref:`plot preferences <configuring-hyperspy-label>`, ``key_jump_to_click``) and click
+the point you are interested in.  That will automatically take you to that point in the
 data.  This also helps with lazy data as you don't have to load every chunk in between.
 
 .. figure::  images/second_pointer.png
@@ -102,19 +157,47 @@ The following keyboard shortcuts are available when the 1D signal figure is in f
 
 .. table:: Keyboard shortcuts available on the signal figure of 1D signal data
 
-    =======================   =============================
-    key                       function
-    =======================   =============================
-    e                         Switch second pointer on/off
-    Ctrl + Arrows             Change coordinates for dimensions 0 and 1 (typically x and y)
-    Shift + Arrows            Change coordinates for dimensions 2 and 3
-    Alt + Arrows              Change coordinates for dimensions 4 and 5
-    PageUp                    Increase step size
-    PageDown                  Decrease step size
-    ``+``                     Increase pointer size when the navigator is an image
-    ``-``                     Decrease pointer size when the navigator is an image
-    ``l``                     switch the scale of the y-axis between logarithmic and linear
-    =======================   =============================
+    ============================   ==============================================
+    key                            function
+    ============================   ==============================================
+    ``e``                          Switch second pointer on/off
+    ``Shift`` + ← / →              Decrease / increase horizontal dimension
+    ``Shift`` + ↑ / ↓              Decrease / increase vertical dimension
+    ``Ctrl+Shift`` + ← / →         Select previous / next horizontal dimension
+    ``Ctrl+Shift`` + ↑ / ↓         Select previous / next vertical dimension
+    ``PageUp`` / ``fn+up``         Increase step size
+    ``PageDown`` / ``fn+down``     Decrease step size
+    ``+``                          Increase pointer size (navigator image)
+    ``-``                          Decrease pointer size (navigator image)
+    ``x`` / ``c``                  Increase / decrease rectangle widget x-size
+    ``y`` / ``u``                  Increase / decrease rectangle widget y-size
+    ``l``                          Toggle y-axis between log and linear scale
+    ``Shift`` + click              Jump to clicked coordinates (configurable)
+    ============================   ==============================================
+
+.. _shortcuts_model_plots:
+
+Model plot shortcuts
+--------------------
+
+.. versionadded:: 2.7
+
+The following keys are available when a 1D model figure is in focus
+(:ref:`model plot <model.visualization>`), regardless of whether the
+underlying signal is 1D or 2D:
+
+.. table:: Keyboard shortcuts available on model plots
+
+    =============================   =============================================
+    key                             function
+    =============================   =============================================
+    ``a``                           Toggle component position adjustment
+    ``w``                           Toggle component line visibility
+    ``d``                           Toggle residual (Signal − Model) line
+    =============================   =============================================
+
+All keys above are configurable via preferences (see
+:ref:`plot preferences <configuring-hyperspy-label>`, ``Plot`` section).
 
 To close all the figures run the following command:
 
@@ -164,23 +247,91 @@ a spectrum or an image obtained by summing over the image dimensions:
 .. versionadded:: 1.4
    ``l`` keyboard shortcut
 
-The following keyboard shortcuts are availalbe when the 2D signal figure is in focus:
+The following keyboard shortcuts are available when the 2D signal figure is in focus:
 
 .. table:: Keyboard shortcuts available on the signal figure of 2D signal data
 
-    =======================   =============================
-    key                       function
-    =======================   =============================
-    Ctrl + Arrows             Change coordinates for dimensions 0 and 1 (typically x and y)
-    Shift + Arrows            Change coordinates for dimensions 2 and 3
-    Alt + Arrows              Change coordinates for dimensions 4 and 5
-    PageUp                    Increase step size
-    PageDown                  Decrease step size
-    ``+``                     Increase pointer size when the navigator is an image
-    ``-``                     Decrease pointer size when the navigator is an image
-    ``h``                     Launch the contrast adjustment tool
-    ``l``                     switch the norm of the intensity between logarithmic and linear
-    =======================   =============================
+    ============================   ==============================================
+    key                            function
+    ============================   ==============================================
+    ``Shift`` + ← / →              Decrease / increase horizontal dimension
+    ``Shift`` + ↑ / ↓              Decrease / increase vertical dimension
+    ``Ctrl+Shift`` + ← / →         Select previous / next horizontal dimension
+    ``Ctrl+Shift`` + ↑ / ↓         Select previous / next vertical dimension
+    ``PageUp`` / ``fn+up``         Increase step size
+    ``PageDown`` / ``fn+down``     Decrease step size
+    ``+``                          Increase pointer size (navigator image)
+    ``-``                          Decrease pointer size (navigator image)
+    ``h``                          Launch the contrast adjustment tool
+    ``l``                          Toggle intensity norm between log and linear
+    ``Shift`` + click              Jump to clicked coordinates (configurable)
+    ============================   ==============================================
+
+All keys above are configurable via preferences (see
+:ref:`plot preferences <configuring-hyperspy-label>`, ``Plot`` section).
+
+Model-plot keyboard shortcuts (``a``, ``w``, ``d``) are described in
+:ref:`the 1D signal shortcuts section <shortcuts_model_plots>` above.
+
+
+.. _plot_shortcut_preferences:
+
+.. versionadded:: 2.7
+   Configurable keyboard shortcuts for pointer, contrast, log toggle,
+   widget resize, jump-to-click, rotation snap, and model-plot actions.
+
+.. table:: Configurable shortcut keys in the ``Plot`` preferences
+
+    ===================================   ====================   ============================================================================================
+    Preference key                        Default                Description
+    ===================================   ====================   ============================================================================================
+    ``key_navigation_left``               ``shift+left``         Decrease focused horizontal navigation dimension
+    ``key_navigation_right``              ``shift+right``        Increase focused horizontal navigation dimension
+    ``key_navigation_up``                 ``shift+up``           Decrease focused vertical navigation dimension
+    ``key_navigation_down``               ``shift+down``         Increase focused vertical navigation dimension
+    ``key_navigation_dimension_left``     ``ctrl+shift+left``    Select previous horizontal navigation dimension
+    ``key_navigation_dimension_right``    ``ctrl+shift+right``   Select next horizontal navigation dimension
+    ``key_navigation_dimension_up``       ``ctrl+shift+up``      Select previous vertical navigation dimension
+    ``key_navigation_dimension_down``     ``ctrl+shift+down``    Select next vertical navigation dimension
+    ``key_toggle_pointer``                ``e``                  Toggle second pointer
+    ``key_adjust_contrast``               ``h``                  Launch contrast adjustment tool
+    ``key_toggle_log``                    ``l``                  Toggle log/linear norm or y-scale
+    ``key_widget_increase``               ``+``                  Increase cursor size
+    ``key_widget_decrease``               ``-``                  Decrease cursor size
+    ``key_jump_to_click``                 ``shift``              Modifier key for jump-to-click on span/cursor widgets
+    ``key_rotation_snap``                 ``shift``              Modifier key for 30° rotation snap on 2D line
+    ``key_rectangle_x_increase``          ``x``                  Increase rectangle widget x-size
+    ``key_rectangle_x_decrease``          ``c``                  Decrease rectangle widget x-size
+    ``key_rectangle_y_increase``          ``y``                  Increase rectangle widget y-size
+    ``key_rectangle_y_decrease``          ``u``                  Decrease rectangle widget y-size
+    ``key_step_increase``                 ``pageup``             Increase navigation step multiplier
+    ``key_step_decrease``                 ``pagedown``           Decrease navigation step multiplier
+    ``key_toggle_adjust_position``        ``a``                  Toggle component position adjustment in 1D model plots
+    ``key_toggle_plot_components``        ``w``                  Toggle component line visibility in 1D model plots
+    ``key_toggle_residual``               ``d``                  Toggle residual (Signal - Model) line in 1D model plots
+    ===================================   ====================   ============================================================================================
+
+Navigation and dimension-selection keys accept single keys or ``+``-separated
+combinations such as ``ctrl+shift+left``.
+
+.. versionadded:: 2.7
+   ``reset_shortcuts()``
+
+To restore all keyboard shortcut preferences to their defaults without
+changing other plot preferences, call ``reset_shortcuts()``:
+
+.. code-block:: python
+
+    hs.preferences.Plot.reset_shortcuts()
+    hs.preferences.save()
+
+.. tip::
+
+   .. versionadded:: 2.7
+
+   To see all current key bindings in a readable table at any time, call
+   ``hs.show_keybindings()``. This prints the active shortcuts grouped by
+   category, using the same naming convention as the table above.
 
 
 .. _plot.customize_images:

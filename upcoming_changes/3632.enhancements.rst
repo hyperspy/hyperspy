@@ -1,0 +1,3 @@
+Make navigation, drawing, widget interaction, and log-scale keyboard
+shortcuts configurable, with macOS-specific modifier defaults and grouped
+preference metadata.

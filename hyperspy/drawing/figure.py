@@ -84,6 +84,11 @@ class BlittedFigure:
             # cache, `render_figure` will then draw the whole figure instead.
             self._background = None
             return
+        if fig.canvas.is_saving():
+            # Matplotlib draws animated artists itself during export;
+            # repeating the interactive blit pass would double-composite them.
+            self._background = None
+            return
         # As draw doesn't draw animated elements, in its current state the
         # canvas only contains the background. The following line simply stores
         # it for the consumption of _update_animated.

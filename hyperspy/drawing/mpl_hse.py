@@ -20,8 +20,11 @@
 import copy
 
 import numpy as np
+from matplotlib import rcParams
+from matplotlib.backend_bases import key_press_handler
 from traits.api import Undefined
 
+from hyperspy.defaults_parser import preferences
 from hyperspy.drawing import signal1d
 from hyperspy.drawing.mpl_he import MPL_HyperExplorer
 
@@ -122,19 +125,26 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
         self.signal_plot = sf
         sf.plot(**kwargs)
         if sf.figure is not None:
-            if self.axes_manager.navigation_axes:
-                # Track canvas connection IDs so they can be explicitly
-                # disconnected in close(); matplotlib does not auto-clean
-                # handlers registered via mpl_connect.
+            canvas = self.signal_plot.figure.canvas
+            manager = canvas.manager
+            if manager is not None and manager.key_press_handler_id is not None:
+                canvas.mpl_disconnect(manager.key_press_handler_id)
+                manager.key_press_handler_id = None
                 self._mpl_cids.append(
                     (
-                        self.signal_plot.figure.canvas,
-                        self.signal_plot.figure.canvas.mpl_connect(
-                            "key_press_event",
-                            self.axes_manager.key_navigator,
-                        ),
+                        canvas,
+                        canvas.mpl_connect("key_press_event", self._default_key_press),
                     )
                 )
+            self._mpl_cids.append(
+                (
+                    canvas,
+                    canvas.mpl_connect(
+                        "key_press_event",
+                        self.key2toggle_log,
+                    ),
+                )
+            )
             if self.navigator_plot is not None:
                 self._mpl_cids.append(
                     (
@@ -154,19 +164,27 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
                         ),
                     )
                 )
-                self._mpl_cids.append(
-                    (
-                        self.navigator_plot.figure.canvas,
-                        self.navigator_plot.figure.canvas.mpl_connect(
-                            "key_press_event",
-                            self.axes_manager.key_navigator,
-                        ),
-                    )
-                )
 
     def key2switch_right_pointer(self, event):
-        if event.key == "e":
+        if event.key == preferences.Plot.key_toggle_pointer:
             self.right_pointer_on = not self.right_pointer_on
+
+    def _default_key_press(self, event):
+        if (
+            event.key in rcParams["keymap.yscale"]
+            or event.key == preferences.Plot.key_toggle_log
+        ):
+            return
+        key_press_handler(event)
+
+    def key2toggle_log(self, event):
+        if (
+            event.key == preferences.Plot.key_toggle_log
+            and event.inaxes is self.signal_plot.ax
+        ):
+            ax = self.signal_plot.ax
+            ax.set_yscale("log" if ax.get_yscale() == "linear" else "linear")
+            self.signal_plot.render_figure()
 
     def add_right_pointer(self, **kwargs):
         if self.signal_plot.right_axes_manager is None:

@@ -1065,24 +1065,24 @@ class BaseModel(list):
         else:
             return False
 
-    def _connect_parameters2update_plot(self, components):
+    def _connect_parameters2update_plot(self, components, lines=None):
         if self._plot_active is False:
             return
-        lines = [
-            line for line in (self._model_line, self._residual_line) if line is not None
-        ]
+        if lines is None:
+            lines = (self._model_line, self._residual_line)
+        lines = [line for line in lines if line is not None]
         for i, component in enumerate(components):
             for line in lines:
                 component.events.active_changed.connect(line._auto_update_line, [])
                 for parameter in component.parameters:
                     parameter.events.value_changed.connect(line._auto_update_line, [])
 
-    def _disconnect_parameters2update_plot(self, components):
-        if self._model_line is None:
-            return
-        lines = [
-            line for line in (self._model_line, self._residual_line) if line is not None
-        ]
+    def _disconnect_parameters2update_plot(self, components, lines=None):
+        if lines is None:
+            if self._model_line is None:
+                return
+            lines = (self._model_line, self._residual_line)
+        lines = [line for line in lines if line is not None]
         for component in components:
             for line in lines:
                 component.events.active_changed.disconnect(line._auto_update_line)
