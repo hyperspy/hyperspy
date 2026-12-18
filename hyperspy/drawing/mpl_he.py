@@ -58,6 +58,7 @@ class MPL_HyperExplorer:
         self.navigation_dimensions = ()
         self._navigation_badge = None
         self._navigation_badge_plot = None
+        self._navigation_cids = []
 
         self.events = Events()
         self.events.closed = Event(
@@ -236,6 +237,7 @@ class MPL_HyperExplorer:
                     self.events.closed.connect(self.pointer.disconnect, [])
             self.plot_signal(**kwargs)
             self._create_navigation_badge()
+            self._connect_navigation_keys()
             if _is_widget_backend() and "fig" not in kwargs:
                 if plot_style not in ["vertical", "horizontal", None]:
                     raise ValueError(
@@ -336,8 +338,10 @@ class MPL_HyperExplorer:
             },
             zorder=10,
             clip_on=False,
+            animated=badge_plot.figure.canvas.supports_blit,
         )
         self._navigation_badge.set_in_layout(False)
+        badge_plot.render_figure()
 
     def _update_navigation_badge(self):
         if self._navigation_badge is None:
@@ -348,6 +352,21 @@ class MPL_HyperExplorer:
             and self._navigation_badge_plot.figure is not None
         ):
             self._navigation_badge_plot.render_figure()
+
+    def _connect_navigation_keys(self):
+        if not self.axes_manager.navigation_axes:
+            return
+        canvases = []
+        for plot in (self.signal_plot, self.navigator_plot):
+            figure = getattr(plot, "figure", None)
+            if figure is None:
+                continue
+            canvas = figure.canvas
+            if all(canvas is not existing for existing in canvases):
+                canvases.append(canvas)
+        for canvas in canvases:
+            cid = canvas.mpl_connect("key_press_event", self._on_navigation_key_press)
+            self._navigation_cids.append((canvas, cid))
 
     def _on_navigation_key_press(self, event):
         updated_dimensions = self.axes_manager.key_navigator(
@@ -392,6 +411,10 @@ class MPL_HyperExplorer:
         3. run the close method of the signal_plot and navigator_plot
         4. reset the attribute
         """
+        for canvas, cid in self._navigation_cids:
+            canvas.mpl_disconnect(cid)
+        self._navigation_cids.clear()
+
         self.events.closed.trigger(obj=self)
         for f in self.events.closed.connected:
             self.events.closed.disconnect(f)

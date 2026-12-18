@@ -145,19 +145,6 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
                     ),
                 )
             )
-            if self.axes_manager.navigation_axes:
-                # Track canvas connection IDs so they can be explicitly
-                # disconnected in close(); matplotlib does not auto-clean
-                # handlers registered via mpl_connect.
-                self._mpl_cids.append(
-                    (
-                        self.signal_plot.figure.canvas,
-                        self.signal_plot.figure.canvas.mpl_connect(
-                            "key_press_event",
-                            self._on_navigation_key_press,
-                        ),
-                    )
-                )
             if self.navigator_plot is not None:
                 self._mpl_cids.append(
                     (
@@ -174,15 +161,6 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
                         self.navigator_plot.figure.canvas.mpl_connect(
                             "key_press_event",
                             self.key2switch_right_pointer,
-                        ),
-                    )
-                )
-                self._mpl_cids.append(
-                    (
-                        self.navigator_plot.figure.canvas,
-                        self.navigator_plot.figure.canvas.mpl_connect(
-                            "key_press_event",
-                            self._on_navigation_key_press,
                         ),
                     )
                 )

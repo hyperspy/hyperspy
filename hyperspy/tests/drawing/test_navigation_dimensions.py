@@ -16,11 +16,16 @@
 # You should have received a copy of the GNU General Public License
 # along with HyperSpy. If not, see <https://www.gnu.org/licenses/#GPL>.
 
+import matplotlib
 import numpy as np
 import pytest
 from matplotlib.backend_bases import KeyEvent
+from packaging.version import Version
 
 import hyperspy.api as hs
+from hyperspy.defaults_parser import preferences
+from hyperspy.drawing.image import ImagePlot
+from hyperspy.drawing.signal1d import Signal1DFigure
 
 
 def _make_named_signal(signal_class, shape, names):
@@ -33,6 +38,10 @@ def _make_named_signal(signal_class, shape, names):
 def _key_event(canvas, ax, key):
     x, y = ax.transAxes.transform((0.5, 0.5))
     return KeyEvent("key_press_event", canvas, key=key, x=x, y=y)
+
+
+def _canvas_buffer(canvas):
+    return np.asarray(canvas.buffer_rgba()).copy()
 
 
 def test_plot_navigation_dimensions_by_index_and_name():
@@ -128,6 +137,127 @@ def test_navigation_badge_updates_on_dimension_selection_in_2d():
         )
         assert s._plot.navigation_dimensions == (1, 1)
         assert s._plot._navigation_badge.get_text() == "←/→ scan_y   ↑/↓ scan_y"
+    finally:
+        if s._plot is not None:
+            s._plot.close()
+
+
+@pytest.mark.parametrize("navigator_kind", ["image", "line"])
+def test_navigation_badge_rendered_after_dimension_selection(navigator_kind):
+    if navigator_kind == "image":
+        s = _make_named_signal(
+            hs.signals.Signal1D,
+            (3, 5, 7, 11, 13),
+            ("alpha", "beta", "gamma", "delta"),
+        )
+        kwargs = {"navigation_dimensions": (1, 3)}
+        expected_type = ImagePlot
+        expected_dimensions = (2, 3)
+        expected_text = "←/→ gamma   ↑/↓ delta"
+    else:
+        s = _make_named_signal(
+            hs.signals.Signal1D,
+            (3, 5, 13),
+            ("alpha", "beta"),
+        )
+        kwargs = {
+            "navigation_dimensions": (0, 1),
+            "navigator": hs.signals.Signal1D(np.zeros(5)),
+        }
+        expected_type = Signal1DFigure
+        expected_dimensions = (1, 1)
+        expected_text = "←/→ beta   ↑/↓ beta"
+    try:
+        s.plot(**kwargs)
+        badge_plot = s._plot._navigation_badge_plot
+        assert isinstance(badge_plot, expected_type)
+        badge = s._plot._navigation_badge
+        canvas = badge_plot.figure.canvas
+        assert badge.get_animated() is canvas.supports_blit
+
+        if canvas.supports_blit:
+            canvas.draw()
+            before = _canvas_buffer(canvas)
+            canvas.callbacks.process(
+                "key_press_event",
+                _key_event(canvas, badge_plot.ax, "ctrl+shift+right"),
+            )
+            after = _canvas_buffer(canvas)
+            assert not np.array_equal(before, after)
+        else:
+            canvas.callbacks.process(
+                "key_press_event",
+                _key_event(canvas, badge_plot.ax, "ctrl+shift+right"),
+            )
+
+        assert s._plot.navigation_dimensions == expected_dimensions
+        assert badge.get_text() == expected_text
+    finally:
+        if s._plot is not None:
+            s._plot.close()
+
+
+@pytest.mark.skipif(
+    Version(matplotlib.__version__) < Version("3.9.0"),
+    reason="Subfigures plotting requires matplotlib >= 3.9.0",
+)
+def test_navigation_subfigure_connects_one_key_handler():
+    original_use_subfigure = preferences.Plot.use_subfigure
+    s = _make_named_signal(
+        hs.signals.Signal1D,
+        (3, 5, 7, 11, 13),
+        ("alpha", "beta", "gamma", "delta"),
+    )
+    try:
+        preferences.Plot.use_subfigure = True
+        s.plot(navigation_dimensions=(1, 3))
+        plot = s._plot
+        assert plot.signal_plot.figure.canvas is plot.navigator_plot.figure.canvas
+        assert len(plot._navigation_cids) == 1
+        badge_plot = plot._navigation_badge_plot
+        canvas = badge_plot.figure.canvas
+        canvas.callbacks.process(
+            "key_press_event",
+            _key_event(canvas, badge_plot.ax, "ctrl+shift+right"),
+        )
+        assert plot.navigation_dimensions == (2, 3)
+    finally:
+        preferences.Plot.use_subfigure = original_use_subfigure
+        if s._plot is not None:
+            s._plot.close()
+
+
+def test_navigation_only_plot_handles_keys_and_disconnects():
+    s = hs.signals.Signal1D(np.zeros((3, 5))).transpose(signal_axes=0)
+    for axis, name in zip(s.axes_manager.navigation_axes, ("alpha", "beta")):
+        axis.name = name
+    try:
+        s.plot(navigation_dimensions=(0, 1))
+        plot = s._plot
+        assert plot.signal_plot is None
+        assert len(plot._navigation_cids) == 1
+        badge_plot = plot._navigation_badge_plot
+        canvas = badge_plot.figure.canvas
+        ax = badge_plot.ax
+        for axis in s.axes_manager.navigation_axes:
+            axis.index = 0
+
+        canvas.callbacks.process(
+            "key_press_event", _key_event(canvas, ax, "shift+right")
+        )
+        assert s.axes_manager.navigation_axes[0].index == 1
+
+        canvas.callbacks.process(
+            "key_press_event", _key_event(canvas, ax, "ctrl+shift+right")
+        )
+        assert plot.navigation_dimensions == (1, 1)
+        assert plot._navigation_badge.get_text() == "←/→ beta   ↑/↓ beta"
+
+        cids = [cid for _, cid in plot._navigation_cids]
+        plot.close()
+        assert plot._navigation_cids == []
+        key_callbacks = canvas.callbacks.callbacks.get("key_press_event", {})
+        assert all(cid not in key_callbacks for cid in cids)
     finally:
         if s._plot is not None:
             s._plot.close()

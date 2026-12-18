@@ -109,6 +109,8 @@ The same navigation keys work on all platforms.
 
 .. note::
 
+   .. versionadded:: 2.5
+
    The initial navigation dimensions can be set programmatically with
    ``s.plot(navigation_dimensions=(1, 3))`` or
    ``s.axes_manager.navigation_dimensions = ("y", "energy")``. Both accept
