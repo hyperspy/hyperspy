@@ -3164,18 +3164,18 @@ class BaseModel(list):
         export_to_dictionary(self, self._whitelist, dic, fullcopy)
 
         def remove_empty_numpy_strings(dic):
-            for k, v in dic.items():
-                if isinstance(v, dict):
-                    remove_empty_numpy_strings(v)
-                elif isinstance(v, list):
-                    for vv in v:
-                        if isinstance(vv, dict):
-                            remove_empty_numpy_strings(vv)
-                        elif isinstance(vv, np.bytes_) and len(vv) == 0:
-                            vv = ""
-                elif isinstance(v, np.bytes_) and len(v) == 0:
-                    del dic[k]
-                    dic[k] = ""
+            if isinstance(dic, dict):
+                for k, v in dic.items():
+                    if isinstance(v, (dict, list)):
+                        remove_empty_numpy_strings(v)
+                    elif isinstance(v, np.bytes_) and len(v) == 0:
+                        dic[k] = ""
+            elif isinstance(dic, list):
+                for i, vv in enumerate(dic):
+                    if isinstance(vv, (dict, list)):
+                        remove_empty_numpy_strings(vv)
+                    elif isinstance(vv, np.bytes_) and len(vv) == 0:
+                        dic[i] = ""
 
         remove_empty_numpy_strings(dic)
 

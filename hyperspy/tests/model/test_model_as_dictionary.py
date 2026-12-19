@@ -73,18 +73,18 @@ def _assert_no_marker(marker):
 
 
 def remove_empty_numpy_strings(dic):
-    for k, v in dic.items():
-        if isinstance(v, dict):
-            remove_empty_numpy_strings(v)
-        elif isinstance(v, list):
-            for vv in v:
-                if isinstance(vv, dict):
-                    remove_empty_numpy_strings(vv)
-                elif isinstance(vv, np.bytes_) and len(vv) == 0:
-                    vv = ""
-        elif isinstance(v, np.bytes_) and len(v) == 0:
-            del dic[k]
-            dic[k] = ""
+    if isinstance(dic, dict):
+        for k, v in dic.items():
+            if isinstance(v, (dict, list)):
+                remove_empty_numpy_strings(v)
+            elif isinstance(v, np.bytes_) and len(v) == 0:
+                dic[k] = ""
+    elif isinstance(dic, list):
+        for i, vv in enumerate(dic):
+            if isinstance(vv, (dict, list)):
+                remove_empty_numpy_strings(vv)
+            elif isinstance(vv, np.bytes_) and len(vv) == 0:
+                dic[i] = ""
 
 
 class DummyAxesManager:
@@ -287,6 +287,39 @@ class TestModelDictionary:
                 np.testing.assert_allclose(po.map["is_set"], pn.map["is_set"])
 
         assert mn[0].A.twin is mn[1].A
+
+    def test_to_dictionary_empty_numpy_bytes(self):
+        m = self.model
+        m.custom_meta = {
+            "empty": np.bytes_(b""),
+            "after": 1,
+            "keep": np.bytes_(b"ok"),
+            "items": [
+                np.bytes_(b""),
+                np.bytes_(b"x"),
+                {"nested_empty": np.bytes_(b""), "nested_after": 2},
+                [np.bytes_(b""), np.bytes_(b"y")],
+            ],
+        }
+        m._whitelist["custom_meta"] = None
+
+        d = m.as_dictionary()
+        meta = d["custom_meta"]
+        assert list(meta.keys()) == ["empty", "after", "keep", "items"]
+        assert meta["empty"] == ""
+        assert type(meta["empty"]) is str
+        assert meta["after"] == 1
+        assert meta["keep"] == np.bytes_(b"ok")
+        assert meta["items"][0] == ""
+        assert type(meta["items"][0]) is str
+        assert meta["items"][1] == np.bytes_(b"x")
+        assert list(meta["items"][2].keys()) == ["nested_empty", "nested_after"]
+        assert meta["items"][2]["nested_empty"] == ""
+        assert type(meta["items"][2]["nested_empty"]) is str
+        assert meta["items"][2]["nested_after"] == 2
+        assert meta["items"][3][0] == ""
+        assert type(meta["items"][3][0]) is str
+        assert meta["items"][3][1] == np.bytes_(b"y")
 
 
 class TestPickledContentTrust:
