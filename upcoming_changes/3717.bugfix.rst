@@ -1,0 +1,2 @@
+Fixed :meth:`~hyperspy.model.BaseModel.as_dictionary` raising ``RuntimeError`` when replacing
+empty ``numpy.bytes_`` dictionary values and leaving empty ``numpy.bytes_`` values unchanged inside lists.
