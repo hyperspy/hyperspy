@@ -1,0 +1,1 @@
+Rebinning a lazy signal with ``rechunk=True`` no longer changes the chunks of the original signal.

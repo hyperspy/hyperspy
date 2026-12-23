@@ -595,8 +595,13 @@ class LazySignal(signals.BaseSignal):
         axis = {ax.index_in_array: ax for ax in self.axes_manager._axes}[
             factors.argmax()
         ]
-        self.data = self._lazy_data(axis=axis, rechunk=rechunk)
-        return super().rebin(
+        data = self._lazy_data(axis=axis, rechunk=rechunk)
+        source = self
+        if data is not self.data:
+            # Keep the original graph while letting signal subclasses rebin the new chunks.
+            source = self.copy()
+            source.data = data
+        return super(LazySignal, source).rebin(
             new_shape=new_shape, scale=scale, crop=crop, dtype=dtype, out=out
         )
 

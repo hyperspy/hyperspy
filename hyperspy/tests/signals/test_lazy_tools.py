@@ -72,6 +72,46 @@ def test_rechunk_error_parameter():
         s._lazy_data(rechunk=0)
 
 
+@pytest.mark.parametrize("use_out", [False, True])
+def test_rebin_rechunk_preserves_source_data(use_out):
+    eager = Signal1D(np.arange(6 * 12 * 20).reshape(6, 12, 20))
+    signal = eager.as_lazy(chunks=(4, 5, 3))
+    source = signal.data
+    chunks = source.chunks
+    scale = (3, 2, 4)
+    expected = eager.rebin(scale=scale)
+
+    if use_out:
+        result = Signal1D(np.zeros_like(expected.data)).as_lazy()
+        assert signal.rebin(scale=scale, rechunk=True, out=result) is None
+    else:
+        result = signal.rebin(scale=scale, rechunk=True)
+
+    assert signal.data.chunks == chunks
+    assert signal.data is source
+    # Only the rebinned output should use a single chunk for this small signal.
+    assert result.data.numblocks == (1, 1, 1)
+    np.testing.assert_array_equal(result.data.compute(), expected.data)
+
+
+@pytest.mark.parametrize("rechunk", [False, True])
+def test_rebin_calls_signal_subclass(rechunk):
+    from hyperspy._signals.lazy_signal1d import LazySignal1D
+
+    class CalibratedSignal(Signal1D):
+        def rebin(self, new_shape=None, scale=None, crop=True, dtype=None, out=None):
+            result = super().rebin(new_shape, scale, crop, dtype, out)
+            result.metadata.set_item("Sample.rebinned", True)
+            return result
+
+    class LazyCalibratedSignal(LazySignal1D, CalibratedSignal):
+        pass
+
+    signal = LazyCalibratedSignal(da.ones((6, 10), chunks=(2, 5)))
+    result = signal.rebin(scale=(2, 2), rechunk=rechunk)
+    assert result.metadata.get_item("Sample.rebinned") is True
+
+
 def test_lazy_reduce_rechunk():
     s = Signal1D(da.ones((10, 100), chunks=(1, 2))).as_lazy()
     reduce_methods = (
