@@ -49,6 +49,29 @@ def test_error_axes():
         s.decomposition()
 
 
+@skip_sklearn
+def test_sklearn_pca_explained_variance_ratio_uses_total_variance():
+    # Regression test for gh-3542: with output_dimension smaller than
+    # the signal dimension, the ratio must not be renormalised over
+    # only the retained components.
+    from sklearn.decomposition import PCA
+
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(40, 12)) @ np.diag(np.linspace(5, 0.5, 12))
+    s = signals.Signal1D(data.copy())
+    s.decomposition(
+        algorithm="sklearn_pca",
+        output_dimension=2,
+        centre="navigation",
+        print_info=False,
+    )
+    expected = PCA(n_components=2).fit(data).explained_variance_ratio_
+    ratio = s.learning_results.explained_variance_ratio
+    np.testing.assert_allclose(ratio, expected)
+    assert ratio.sum() < 1
+    assert s.learning_results.number_significant_components is not None
+
+
 class TestNdAxes:
     def setup_method(self, method):
         """Create three signals with dimensions:

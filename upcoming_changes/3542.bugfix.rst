@@ -1,0 +1,3 @@
+Fix ``sklearn_pca`` decomposition renormalising the explained variance
+ratio over only the retained components, so a truncated PCA reported a
+total explained variance ratio of one.
