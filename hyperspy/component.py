@@ -391,6 +391,10 @@ class Parameter(t.HasTraits):
             self._updating_twin = False
 
     def _set_twin(self, arg):
+        if arg is not None and not isinstance(arg, Parameter):
+            raise TypeError(
+                f"Parameter.twin must be a Parameter or None, not {type(arg).__name__}."
+            )
         if arg is None:
             if self.twin is not None:
                 # Store the value of the twin in order to set the

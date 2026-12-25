@@ -24,6 +24,7 @@ import pytest
 from traits.api import TraitError
 
 from hyperspy.component import Parameter
+from hyperspy.components1d import Gaussian
 
 
 def test_value_rejects_complex_number():
@@ -250,6 +251,47 @@ class TestParameterTwin:
     def setup_method(self, method):
         self.p1 = Parameter()
         self.p2 = Parameter()
+
+    @pytest.mark.parametrize("linked", [False, True])
+    @pytest.mark.parametrize("invalid_kind", ["component", "partial"])
+    def test_invalid_twin_assignment(self, linked, invalid_kind):
+        parameter = Gaussian().A
+        parameter.value = 3
+        self.p1.value = 5
+        if linked:
+            parameter.twin = self.p1
+
+        invalid = Gaussian() if invalid_kind == "component" else Dummy()
+        if invalid_kind == "partial":
+            invalid._twins = set()
+
+        old_twin = parameter.twin
+        old_value = parameter.value
+        with pytest.raises(
+            TypeError, match=f"Parameter or None, not {type(invalid).__name__}"
+        ):
+            parameter.twin = invalid
+        assert parameter.twin is old_twin
+        assert parameter.value == pytest.approx(old_value)
+        if invalid_kind == "partial":
+            assert not invalid._twins
+        if linked:
+            self.p1.value = 7
+            assert parameter.value == pytest.approx(7)
+
+    def test_twin_parameter_subclass(self):
+        class ParameterSubclass(Parameter):
+            pass
+
+        source = ParameterSubclass()
+        source.value = 6
+        self.p2.twin = source
+        assert self.p2.twin is source
+        assert self.p2.value == pytest.approx(6)
+        self.p2.twin = None
+        source.value = 8
+        assert self.p2.twin is None
+        assert self.p2.value == pytest.approx(6)
 
     def test_free_when_twin(self):
         assert self.p2.free
