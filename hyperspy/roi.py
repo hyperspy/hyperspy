@@ -950,6 +950,10 @@ class RectangularROI(BaseInteractiveROI):
     Convenience properties ``'x'``, ``'y'``, ``'width'`` and ``'height'`` are also available,
     but cannot be used for initialization.
 
+    When both boundaries of a dimension are specified at initialization,
+    ``left`` must be smaller than ``right`` and ``top`` must be smaller than
+    ``bottom``. Otherwise, a ValueError is raised.
+
     ``RectangularROI`` can be used in place of a tuple containing (left, right, top, bottom).
 
     Examples
@@ -970,8 +974,22 @@ class RectangularROI(BaseInteractiveROI):
             para if para is not None else t.Undefined
             for para in (left, top, right, bottom)
         )
-        self._bounds_check = True  # Use reponsibly!
+        self._bounds_check = True  # Use responsibly!
         self.left, self.top, self.right, self.bottom = left, top, right, bottom
+
+        # The trait observers revert an invalid upper boundary to Undefined.
+        # Check for rejected, explicitly supplied pairs after normal trait
+        # coercion rather than comparing raw inputs or validating them twice.
+        if left is not t.Undefined and right is not t.Undefined:
+            if self.left is not t.Undefined and self.right is t.Undefined:
+                raise ValueError(
+                    f"`left` ({left}) must be smaller than `right` ({right})."
+                )
+        if top is not t.Undefined and bottom is not t.Undefined:
+            if self.top is not t.Undefined and self.bottom is t.Undefined:
+                raise ValueError(
+                    f"`top` ({top}) must be smaller than `bottom` ({bottom})."
+                )
 
     def __getitem__(self, *args, **kwargs):
         # Note: RectangularROI is currently indexed in a different way
