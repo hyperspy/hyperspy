@@ -914,6 +914,12 @@ class MVA:
                 if hasattr(estim_, "explained_variance_"):
                     explained_variance = estim_.explained_variance_
 
+                # Use the estimator ratio when available: its denominator
+                # is the total variance, not only the retained components,
+                # so a truncated PCA does not renormalise to a sum of one.
+                if hasattr(estim_, "explained_variance_ratio_"):
+                    explained_variance_ratio = estim_.explained_variance_ratio_
+
                 if hasattr(estim_, "mean_"):
                     mean = estim_.mean_
                     centre = "samples"
@@ -938,6 +944,13 @@ class MVA:
                     explained_variance_ratio,
                     number_significant_components,
                 ) = self._compute_explained_variance_ratio(explained_variance)
+            elif explained_variance_ratio is not None:
+                number_significant_components = int(
+                    self.estimate_elbow_position(
+                        np.asarray(explained_variance_ratio)
+                    )
+                    + 1
+                )
 
             # Store the results in learning_results
             target.factors = factors
@@ -2187,9 +2200,17 @@ class MVA:
             else "Cumulative proportion of total variation"
         )
         xlabel = "Principal component" if is_centred else "Component"
-        if n > target.explained_variance.shape[0]:
-            n = target.explained_variance.shape[0]
-        cumu = np.cumsum(target.explained_variance) / np.sum(target.explained_variance)
+        if target.explained_variance_ratio is not None:
+            # The stored ratio already uses the total variance as its
+            # denominator; recomputing from the retained variances
+            # would renormalise a truncated decomposition to one.
+            cumu = np.cumsum(target.explained_variance_ratio)
+        else:
+            cumu = np.cumsum(target.explained_variance) / np.sum(
+                target.explained_variance
+            )
+        if n > cumu.shape[0]:
+            n = cumu.shape[0]
         fig = plt.figure()
         ax = fig.add_subplot(111)
         ax.scatter(range(n), cumu[:n])
