@@ -334,6 +334,30 @@ def test_plot_two_cursos_parameters(autoscale, norm):
         assert line.autoscale == autoscale
 
 
+@pytest.mark.parametrize("plot_model", [False, True])
+def test_navigate_after_removing_second_pointer(plot_model):
+    # https://github.com/hyperspy/hyperspy/issues/3345
+    s = hs.signals.Signal1D(np.arange(5 * 7 * 20).reshape((5, 7, 20)))
+    if plot_model:
+        s.create_model().plot()
+    else:
+        s.plot()
+    signal_plot = s._plot.signal_plot
+
+    # Toggle twice, to check that the pointer can be added again
+    for index in [2, 3]:
+        s._plot.right_pointer_on = True
+        assert signal_plot.right_ax is not None
+        s._plot.right_pointer_on = False
+
+        # The remaining pointer still updates the signal figure
+        s.axes_manager.indices = (index, 1)
+        np.testing.assert_allclose(
+            signal_plot.ax_lines[0].line.get_ydata(), s.data[1, index]
+        )
+        assert signal_plot.right_ax is None
+
+
 def _generate_parameter():
     parameters = []
     for ndim in [1, 2]:
