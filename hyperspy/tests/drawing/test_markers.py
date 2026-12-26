@@ -1083,8 +1083,8 @@ class TestMarkers2:
         np.testing.assert_allclose(collection.get_facecolor(), [[1, 1, 1, 1]])
         np.testing.assert_allclose(collection.get_edgecolor(), [[1, 0, 0, 1]])
         np.testing.assert_allclose(collection.get_linewidth(), 2)
-        assert collection.width == 0.02
-        assert collection.headwidth == 5
+        assert collection.width == pytest.approx(0.02)
+        assert collection.headwidth == pytest.approx(5)
 
     def test_arrows_cmap(self, signal):
         arrows = Arrows(offsets=[[1, 1], [4, 4]], U=1, V=1, C=(1, 2), cmap="gray")
@@ -1101,6 +1101,49 @@ class TestMarkers2:
         np.testing.assert_allclose(arrows._collection.get_facecolor(), [[1, 0, 0, 1]])
         signal.axes_manager.navigation_axes[0].index = 1
         np.testing.assert_allclose(arrows._collection.get_facecolor(), [[0, 1, 0, 1]])
+
+    @pytest.mark.parametrize("facecolors", (None, "white"))
+    def test_arrows_iterating_color_edgecolors(self, signal, facecolors):
+        # `color` is only the default of `facecolors`, also when navigating
+        color = np.empty(3, dtype=object)
+        color[:] = ["red", "lime", "blue"]
+        kwargs = {} if facecolors is None else {"facecolors": facecolors}
+        arrows = Arrows(
+            offsets=[[1, 1], [4, 4]],
+            U=1,
+            V=1,
+            color=color,
+            edgecolors="red",
+            linewidths=2,
+            **kwargs,
+        )
+        signal.plot()
+        signal.add_marker(arrows)
+        signal.axes_manager.navigation_axes[0].index = 1
+        collection = arrows._collection
+        expected = [0, 1, 0, 1] if facecolors is None else [1, 1, 1, 1]
+        np.testing.assert_allclose(collection.get_facecolor(), [expected])
+        np.testing.assert_allclose(collection.get_edgecolor(), [[1, 0, 0, 1]])
+
+    @pytest.mark.parametrize(
+        ("key", "values", "expected"),
+        (
+            ("width", (0.01, 0.02, 0.03), 0.02),
+            ("headwidth", (3, 5, 7), 5),
+            ("pivot", ("tail", "mid", "tip"), "middle"),
+        ),
+    )
+    def test_arrows_iterating_quiver_attribute(self, signal, key, values, expected):
+        # arguments of `Quiver` without corresponding `set_*` method
+        value = np.empty(3, dtype=object)
+        value[:] = values
+        arrows = Arrows(offsets=[[1, 1], [4, 4]], U=1, V=1, **{key: value})
+        signal.plot()
+        signal.add_marker(arrows)
+        signal.axes_manager.navigation_axes[0].index = 1
+        assert getattr(arrows._collection, key) == pytest.approx(expected)
+        # The shape of the arrows is calculated when drawing
+        arrows.ax.figure.canvas.draw()
 
     def test_arrows_iterating_U_static_offsets(self, signal):
         U = np.empty(3, dtype=object)
@@ -1127,7 +1170,7 @@ class TestMarkers2:
         s.add_marker(arrows)
         s.axes_manager.navigation_axes[0].index = 1
         np.testing.assert_allclose(arrows._collection.get_facecolor(), [[1, 1, 1, 1]])
-        assert arrows._collection.width == 0.02
+        assert arrows._collection.width == pytest.approx(0.02)
 
     @pytest.mark.parametrize("resaved", (False, True))
     def test_arrows_hyperspy1(self, signal, resaved):

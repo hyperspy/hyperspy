@@ -99,10 +99,31 @@ class Arrows(Markers):
             self._collection.set_UVC(**UVC)
             # With relative transforms, `kwds` also contains the constant arguments,
             # some of which can only be set when creating the collection
-            self._collection.set(
-                **{
+            self._update_quiver_kwargs(
+                {
                     k: v
                     for k, v in kwds.items()
                     if k not in self._quiver_args and is_iterating(self.kwargs[k])
                 }
             )
+
+    def _update_quiver_kwargs(self, kwds):
+        # Same as in `Quiver.__init__`: `color` is only the default of `facecolors`
+        color = kwds.pop("color", None)
+        if color is not None and not self.kwargs.keys() & {
+            "facecolors",
+            "facecolor",
+            "fc",
+        }:
+            kwds["facecolors"] = color
+        # Same as in `Quiver.__init__`: "mid" is an alias of "middle"
+        if "pivot" in kwds:
+            pivot = kwds["pivot"].lower()
+            kwds["pivot"] = "middle" if pivot == "mid" else pivot
+        for key, value in kwds.items():
+            if hasattr(self._collection, f"set_{key}"):
+                self._collection.set(**{key: value})
+            else:
+                # `width`, `headwidth`, `pivot`, etc. don't have a setter,
+                # `Quiver` reads these attributes when drawing
+                setattr(self._collection, key, value)
