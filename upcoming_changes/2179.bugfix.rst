@@ -1,0 +1,1 @@
+Invalid assignments to :attr:`~.component.Parameter.twin` now raise a descriptive TypeError without changing an existing twin relationship.
