@@ -1,0 +1,2 @@
+Raise a clear error when equal or reversed bounds are supplied to
+:class:`~.roi.RectangularROI` at initialization.

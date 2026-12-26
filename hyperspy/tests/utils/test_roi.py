@@ -38,6 +38,88 @@ from hyperspy.roi import (
 from hyperspy.signals import Signal1D, Signal2D
 
 
+@pytest.mark.parametrize(
+    "bounds, match",
+    [
+        ({"left": 1, "right": 2, "top": 3, "bottom": 3}, "`top`.*`bottom`"),
+        ({"left": 1, "right": 2, "top": 4, "bottom": 3}, "`top`.*`bottom`"),
+        ({"left": 2, "right": 2, "top": 3, "bottom": 4}, "`left`.*`right`"),
+        ({"left": 2, "right": 1, "top": 3, "bottom": 4}, "`left`.*`right`"),
+        ({"top": 3, "bottom": 3}, "`top`.*`bottom`"),
+        ({"left": 2, "right": 1}, "`left`.*`right`"),
+        ({"left": "10", "right": "2"}, "`left`.*`right`"),
+        ({"top": 3, "bottom": "3"}, "`top`.*`bottom`"),
+    ],
+)
+def test_rectangular_roi_init_invalid(bounds, match):
+    with pytest.raises(ValueError, match=match):
+        RectangularROI(**bounds)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [(2, 3, 10, 12), ("2", 3, "10", "12"), ("2", np.float32(3), 10, 12)],
+)
+def test_rectangular_roi_init_valid(args):
+    roi = RectangularROI(*args)
+    assert roi.is_valid()
+    assert tuple(roi) == pytest.approx((2, 10, 3, 12))
+
+
+@pytest.mark.parametrize(
+    "bounds, expected",
+    [
+        ({}, (t.Undefined,) * 4),
+        ({"left": 2, "right": 10}, (2, 10, t.Undefined, t.Undefined)),
+        ({"top": 3, "bottom": 12}, (t.Undefined, t.Undefined, 3, 12)),
+        ({"left": 2, "bottom": 12}, (2, t.Undefined, t.Undefined, 12)),
+        ({"left": None, "right": 10}, (t.Undefined, 10, t.Undefined, t.Undefined)),
+        ({"top": 3, "bottom": t.Undefined}, (t.Undefined, t.Undefined, 3, t.Undefined)),
+    ],
+)
+def test_rectangular_roi_init_partial(bounds, expected):
+    roi = RectangularROI(**bounds)
+    assert not roi.is_valid()
+    assert tuple(roi) == expected
+    assert tuple(RectangularROI(**roi.parameters)) == expected
+
+
+def test_rectangular_roi_init_invalid_type():
+    with pytest.raises(t.TraitError):
+        RectangularROI(left="not a number", right=5)
+
+
+def test_rectangular_roi_init_custom_trait():
+    class RelativeRight(t.TraitType):
+        default_value = t.Undefined
+
+        def validate(self, obj, name, value):
+            if value is t.Undefined:
+                return value
+            return obj.left + float(value)
+
+    class RelativeROI(RectangularROI):
+        right = RelativeRight()
+
+    roi = RelativeROI(left=2, right=3, top=4, bottom=10)
+    assert tuple(roi) == pytest.approx((2, 5, 4, 10))
+
+
+def test_rectangular_roi_set_bounds_keeps_existing_behavior():
+    roi = RectangularROI(left=1, right=5, top=2, bottom=6)
+    changes = []
+    roi.events.changed.connect(lambda roi: changes.append(tuple(roi)), ["roi"])
+    roi.left = 5
+    roi.right = 0
+    roi.top = 6
+    roi.bottom = 1
+    assert tuple(roi) == pytest.approx((1, 5, 2, 6))
+    assert not changes
+
+    roi.right = 8
+    assert changes == [(1, 8, 2, 6)]
+
+
 @lazifyTestClass
 class TestROIs:
     def setup_method(self, method):
