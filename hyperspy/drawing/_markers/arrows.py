@@ -17,7 +17,7 @@
 # along with HyperSpy. If not, see <https://www.gnu.org/licenses/#GPL>.
 
 from hyperspy.docstrings.markers import OFFSET_DOCSTRING
-from hyperspy.drawing.markers import Markers
+from hyperspy.drawing.markers import Markers, is_iterating
 from hyperspy.external.matplotlib.quiver import Quiver
 
 
@@ -25,6 +25,8 @@ class Arrows(Markers):
     """A set of Arrow markers based on the matplotlib.quiver.Quiver class."""
 
     _position_key = "offsets"
+    # Passed as positional arguments or with `set_UVC` instead of as keywords
+    _quiver_args = ("offsets", "U", "V", "C")
 
     def __init__(
         self, offsets, U, V, C=None, scale=1, angles="xy", scale_units="xy", **kwargs
@@ -73,7 +75,10 @@ class Arrows(Markers):
                 args = (X, Y, U, V, C)
 
             self._collection = self._collection_class(
-                *args, offset_transform=self.ax.transData, **self._init_kwargs
+                *args,
+                offset_transform=self.ax.transData,
+                **self._init_kwargs,
+                **{k: v for k, v in kwds.items() if k not in self._quiver_args},
             )
 
     def update(self):
@@ -82,7 +87,8 @@ class Arrows(Markers):
             self._transform,
         ]:
             kwds = self.get_current_kwargs(only_variable_length=True)
-            # in case 'U', 'V', 'C' are not position dependent
+            # in case 'offsets', 'U', 'V', 'C' are not position dependent
+            kwds.setdefault("offsets", self.kwargs["offsets"])
             kwds.setdefault("U", self.kwargs["U"])
             kwds.setdefault("V", self.kwargs["V"])
             kwds.setdefault("C", self.kwargs["C"])
@@ -91,3 +97,12 @@ class Arrows(Markers):
             # because matplotlib expect same shape
             UVC = {k: v for k, v in kwds.items() if k in ["U", "V", "C"]}
             self._collection.set_UVC(**UVC)
+            # With relative transforms, `kwds` also contains the constant arguments,
+            # some of which can only be set when creating the collection
+            self._collection.set(
+                **{
+                    k: v
+                    for k, v in kwds.items()
+                    if k not in self._quiver_args and is_iterating(self.kwargs[k])
+                }
+            )

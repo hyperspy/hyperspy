@@ -1,0 +1,1 @@
+Fix :class:`~.api.plot.markers.Arrows` ignoring keyword arguments, such as ``color``, ``width`` or ``cmap``.
