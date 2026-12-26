@@ -1,0 +1,1 @@
+Fix error when navigating after removing the second pointer (``e`` key) of a :class:`~.api.signals.Signal1D` or model plot.

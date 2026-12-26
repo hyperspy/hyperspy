@@ -206,14 +206,11 @@ class MPL_HyperSignal1D_Explorer(MPL_HyperExplorer):
             line.close()
         self.right_pointer.close()
         self.right_pointer = None
-        # Invalidate the blit background so that the next redraw is a
-        # full canvas.draw_idle() instead of a blit-only update, preventing
-        # a crash from stale animated artists and ensuring the canvas
-        # repaints without the removed elements.
-        sig_plot = self.signal_plot
-        if sig_plot.figure is not None:
-            sig_plot._background = None
-            sig_plot.render_figure()
+        # Remove the right axis too: left without lines, its y limits would be
+        # NaN and updating the figure on the next navigation would fail.
+        # This also invalidates the blit background and redraws the figure.
+        if self.signal_plot.figure is not None:
+            self.signal_plot.close_right_axis()
 
     def close(self):
         # Explicitly disconnect all canvas-level mpl_connect handlers before
