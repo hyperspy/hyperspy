@@ -95,6 +95,14 @@ def markers_dict_to_markers(marker_dict):
         # in hyperspy < 2.0, "markers properties" are saved in `marker_properties`
         **marker_dict.pop("marker_properties", {}),
     }
+    if "Arrow" in markers_class and "arrowstyle" in kwargs:
+        # Arrows from hyperspy < 2.0 have properties of
+        # `matplotlib.patches.FancyArrowPatch`, which `Quiver` doesn't support:
+        # keep only the color
+        color = kwargs.get("color", kwargs.get("edgecolor"))
+        kwargs = {k: v for k, v in kwargs.items() if k in ["offsets", "U", "V", "C"]}
+        if color is not None:
+            kwargs["color"] = color
     # Parse old markers API: add relevant "data" to kwargs
     if "data" in marker_dict:
         if "Point" in markers_class:
